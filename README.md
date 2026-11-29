@@ -42,28 +42,109 @@ python3 configurer_droits_planning.py --restaurer sauvegardes_acl/<fichier.json>
 
 ## Installation et déploiement clé en main
 
-### Prérequis
+L'installation de Python et l'exécution du script de déploiement ne concernent **que la personne qui initialise le classeur une première fois**. Une fois le document créé dans Grist, aucun agent ni gestionnaire n'a besoin d'installer Python ou d'utiliser GitHub : tout le monde accède au planning directement depuis son navigateur web.
 
-Sur votre instance Grist (ou La Suite numérique), le déploiement requiert un compte administrateur disposant du rôle `Propriétaire` et d'une clé API Grist personnelle. L'instance doit autoriser les widgets personnalisés (`custom-widget-builder` et `renderhtml`).
-
-Sur le poste d'administration, Python 3.10 ou supérieur suffit. Installez les dépendances :
-
-```bash
-pip install -r requirements.txt
-```
-
-### Déploiement pas à pas sur un document Grist vierge
-
-1. Copiez [config_local.example.py](config_local.example.py) vers `config_local.py` (ignoré par Git).
-2. Renseignez la connexion API (`GRIST_API_URL`, `GRIST_API_KEY`, qui peuvent aussi être placés dans un fichier `.env` ou des variables d'environnement), l'identification de la cible (`ORG_ID`, `WORKSPACE_NAME`, `DOC_NAME`, et `DOC_ID` si vous ciblez un document vierge déjà créé ; laissez le marqueur par défaut pour créer le document automatiquement), le nom du service (`SERVICE_NOM`, `SERVICE_SLUG`), l'année (`PLANNING_ANNEE`), la zone de vacances scolaires (`ZONE_VACANCES` : `Zone A`, `Zone B`, `Zone C` ou `""`), vos sites (`SITES_SERVICE` : `[]` en mono-site ou liste de sites avec seuils) et l'annuaire initial (`AGENTS_INITIAUX`).
-3. Lancez l'orchestrateur unique depuis la racine du dépôt :
+<details>
+<summary>Parcours rapide (si vous utilisez déjà Git et Python)</summary>
 
 ```bash
+git clone https://github.com/a-maurin/grist-planning-partage.git
+cd grist-planning-partage
+python3 -m pip install --user -r requirements.txt
+cp config_local.example.py config_local.py
+# Renseignez GRIST_API_URL, GRIST_API_KEY, DOC_ID et vos paramètres de service dans config_local.py
 python3 deployer_planning.py
 ```
 
-Le script est strictement idempotent : il crée les douze tables, supprime `Table1`, calcule les onze jours fériés de l'année, importe les vacances scolaires (Zones A/B/C de 2026 à 2028, complétables directement dans Grist pour toute année ultérieure), configure les formules réactives, déploie les dix-sept vues par résolution dynamique des noms et applique les règles ACL après sauvegarde.
-4. Partagez enfin le document dans Grist avec les membres de votre équipe en leur attribuant le rôle `Éditeur` (les droits d'encadrement sont pilotés par la case `Est_Gestionnaire` dans « 👥 Gestion des agents »).
+Les variables `GRIST_API_URL` et `GRIST_API_KEY` peuvent aussi être fournies via un fichier `.env` ou des variables d'environnement. Si vous laissez `DOC_ID` sur son marqueur par défaut, renseignez `ORG_ID`, `WORKSPACE_NAME` et `DOC_NAME` pour que le script crée le document automatiquement.
+
+</details>
+
+### Prérequis
+
+Sur votre instance Grist (ou La Suite numérique), la personne qui déploie doit disposer du rôle `Propriétaire` sur le document cible et générer sa clé API personnelle. L'instance Grist doit autoriser les widgets personnalisés (`custom-widget-builder` et `renderhtml`).
+
+Sur le poste utilisé pour le déploiement initial, Python 3.10 ou supérieur suffit (aucun droit administrateur n'est indispensable sous Windows).
+
+### Déploiement pas à pas sur un document Grist vierge
+
+#### Étape 1 : télécharger les fichiers du projet (sans utiliser Git)
+
+Sur cette page GitHub, cliquez en haut à droite sur le bouton vert `<> Code`, puis sélectionnez `Download ZIP`. Enregistrez l'archive sur votre ordinateur.
+
+Faites un clic droit sur le fichier ZIP téléchargé puis choisissez **Extraire tout...** (sous Windows) vers un dossier simple, par exemple `C:\grist-planning-partage`. Ouvrez ensuite le dossier extrait et vérifiez que vous voyez bien le fichier `deployer_planning.py` directement à l'intérieur : GitHub crée parfois un dossier imbriqué `grist-planning-partage-main\grist-planning-partage-main\`, et c'est dans le dossier contenant `deployer_planning.py` que vous travaillerez.
+
+#### Étape 2 : installer Python (poste de déploiement uniquement)
+
+Téléchargez Python 3.10 ou supérieur depuis [python.org/downloads](https://www.python.org/downloads/) puis lancez l'installeur.
+
+Sur le tout premier écran de l'assistant Windows, **cochez la case `Add python.exe to PATH`** en bas de la fenêtre. Si votre poste professionnel est verrouillé sans droits administrateur, **décochez la case `Use admin privileges when installing py.exe`**, puis cliquez sur `Install Now`.
+
+#### Étape 3 : créer un document Grist vierge et relever trois informations
+
+Connectez-vous à votre instance Grist, cliquez sur *Ajouter nouveau* puis sur *Créer un document vide*, et donnez-lui un nom (par exemple « Planning partagé »). Vous en êtes automatiquement `Propriétaire`.
+
+Relevez les deux premières informations dans la barre d'adresse de votre navigateur en suivant cet exemple :
+
+```text
+https://grist.numerique.gouv.fr/o/mon-service/AbCdEf123456/Mon-Planning
+\_____________________________/               \__________/
+     Adresse de l'instance                       DOC_ID
+  (ajoutez /api à la fin)
+```
+
+Dans cet exemple fictif, `GRIST_API_URL` vaut `"https://grist.numerique.gouv.fr/api"` (toujours avec `/api` à la fin) et `DOC_ID` vaut `"AbCdEf123456"`. L'identifiant `DOC_ID` figure aussi dans le menu *Paramètres du document* de Grist.
+
+Récupérez ensuite votre clé API personnelle (`GRIST_API_KEY`) : cliquez sur votre icône de profil en haut à droite de Grist, ouvrez *Paramètres du profil*, descendez jusqu'à la section *Clé API*, cliquez sur *Créer* si aucune clé n'existe encore, puis copiez la suite de caractères affichée.
+
+#### Étape 4 : préparer le fichier `config_local.py`
+
+Dans le dossier qui contient `deployer_planning.py`, faites une copie du fichier [config_local.example.py](config_local.example.py) et renommez cette copie exactement en `config_local.py`.
+
+Attention au piège fréquent sous Windows : si les extensions de fichiers sont masquées, le Bloc-notes ou l'Explorateur peuvent créer un fichier nommé `config_local.py.txt` sans afficher le `.txt`. Dans l'Explorateur Windows, ouvrez *Affichage* → *Afficher* → cochez *Extensions de noms de fichiers* (ou *Affichage* → *Extensions de noms de fichiers* sous Windows 10) pour vous assurer que le nom se termine bien par `.py`.
+
+Ouvrez `config_local.py` avec le Bloc-notes (clic droit → *Ouvrir avec* → *Bloc-notes*) et adaptez les valeurs entre guillemets :
+
+1. **Connexion et document cible** : renseignez `GRIST_API_URL`, `GRIST_API_KEY` et `DOC_ID` avec les trois valeurs relevées à l'étape 3 (vous pouvez aussi copier l'adresse complète du classeur dans `DOC_URL`). Tant que `DOC_ID` est renseigné, vous n'avez pas besoin de modifier `ORG_ID`, `WORKSPACE_NAME` ni `DOC_NAME`.
+2. **Identité du service et calendrier** : adaptez `SERVICE_NOM`, `SERVICE_SLUG`, `EMAIL_PLACEHOLDER`, `PLANNING_ANNEE` et `ZONE_VACANCES` (`"Zone A"`, `"Zone B"`, `"Zone C"` ou `""` pour ne pas afficher de vacances scolaires).
+3. **Sites et seuils d'effectifs** : laissez `SITES_SERVICE = []` pour un service mono-site, ou listez vos implantations avec leur seuil minimal ; ajustez `SEUIL_EFFECTIF_GLOBAL`, `SEUIL_PERMANENCE_WE` et `VALIDATION_CONGES_ACTIVE`.
+4. **Équipe initiale et données de démonstration** : remplacez les fiches fictives de `AGENTS_INITIAUX` par les membres de votre équipe (en attribuant `"Est_Gestionnaire": True` à au moins un responsable), puis passez `INSERER_DONNEES_DEMO` à `False` si vous souhaitez démarrer sur un planning entièrement vierge.
+
+Enregistrez le fichier en encodage UTF-8 (c'est le format par défaut du Bloc-notes récent ; en cas de doute, passez par *Fichier* → *Enregistrer sous* et vérifiez *Encodage : UTF-8*). Ne partagez jamais et ne transmettez jamais votre fichier `config_local.py` : il contient votre clé API personnelle et reste ignoré par Git.
+
+#### Étape 5 : installer les composants requis et lancer le déploiement
+
+Ouvrez une fenêtre de commandes directement dans le dossier contenant `deployer_planning.py`. Sous Windows, cliquez dans la barre d'adresse tout en haut de l'Explorateur de fichiers, tapez `cmd` puis appuyez sur `Entrée`. Sous macOS ou Linux, ouvrez le Terminal et placez-vous dans le dossier avec `cd <chemin_du_dossier>`.
+
+Installez d'abord les composants Python nécessaires (`requests` et `openpyxl`) :
+
+```bash
+python -m pip install --user -r requirements.txt
+```
+
+Sous Windows, si `python` n'est pas reconnu, utilisez `py -m pip install --user -r requirements.txt`. Sous macOS ou Linux, utilisez `python3 -m pip install --user -r requirements.txt`.
+
+Lancez ensuite le script de déploiement :
+
+```bash
+python deployer_planning.py
+```
+
+Utilisez `py deployer_planning.py` (Windows) ou `python3 deployer_planning.py` (macOS ou Linux) selon la commande qui a fonctionné juste avant. Les cinq étapes `[1/5]` à `[5/5]` défilent en quelques secondes jusqu'au message `Déploiement terminé avec succès sur le document ...`.
+
+Le script est strictement idempotent : il crée les douze tables, supprime `Table1`, calcule les onze jours fériés de l'année, importe les vacances scolaires (Zones A/B/C de 2026 à 2028, complétables directement dans Grist pour toute année ultérieure), configure les formules réactives, déploie les dix-sept vues par résolution dynamique des noms et applique les règles ACL après sauvegarde. Vous pouvez le relancer sans risque en cas d'interruption ou après un ajustement de `config_local.py`.
+
+#### Étape 6 : partager le document dans Grist
+
+Actualisez l'onglet de votre document dans Grist : les dix-sept pages apparaissent dans le menu de gauche. Partagez enfin le document avec les membres de votre équipe en leur attribuant le rôle `Éditeur` (les droits d'encadrement sont ensuite pilotés directement dans Grist via la case `Est_Gestionnaire` de la page « 👥 Gestion des agents »).
+
+### En cas de blocage fréquent
+
+- **La commande `python` n'est pas reconnue** : fermez puis rouvrez la fenêtre `cmd` après l'installation de Python, essayez `py` à la place de `python` sous Windows, ou relancez l'installeur Python en vérifiant que `Add python.exe to PATH` est bien coché.
+- **Le script ne lit pas vos paramètres** : vérifiez que le fichier s'appelle bien `config_local.py` (et non `config_local.py.txt`) en affichant les extensions de fichiers dans l'Explorateur Windows, et qu'il se trouve dans le même dossier que `deployer_planning.py`.
+- **Erreur `SyntaxError` au lancement** : une erreur de ponctuation s'est glissée dans `config_local.py` (guillemet `"` oublié, virgule `,` manquante en fin de ligne, crochet `[ ]` ou accolade `{ }` supprimé). Comparez la ligne indiquée par le message d'erreur avec [config_local.example.py](config_local.example.py).
+- **Erreur `401`, `403` ou accès refusé** : vérifiez que `GRIST_API_URL` se termine bien par `/api`, que `GRIST_API_KEY` a été copiée en entier sans espace avant ou après, et que votre compte Grist possède bien le rôle `Propriétaire` sur le document cible.
+- **Blocage proxy ou certificat SSL (`SSLError`, `ProxyError`) sur réseau d'entreprise** : certains réseaux professionnels filtrent les connexions Python sortantes. Demandez à votre support informatique les paramètres de proxy (`HTTPS_PROXY`) ou le certificat racine (`REQUESTS_CA_BUNDLE`), ou effectuez ce déploiement unique depuis un poste disposant d'un accès direct à votre instance Grist.
 
 ## Export Excel et version portable Windows
 
