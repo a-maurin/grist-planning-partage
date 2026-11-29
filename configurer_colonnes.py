@@ -22,6 +22,7 @@ from config import (
     TABLE_PLANNING,
     TABLE_SYNTHESE,
     get_grist_credentials,
+    verifier_reponse_grist,
 )
 
 REQUEST_TIMEOUT = 20
@@ -452,22 +453,26 @@ return ag.Nom if ag else (user.Email or "Système")"""
 
 def _upsert_colonne(actions, existantes, table_id, col_id, props):
     op = "ModifyColumn" if col_id in existantes else "AddColumn"
-    actions.append([op, table_id, col_id, props])
+    props_clean = dict(props)
+    if "label" in props_clean:
+        props_clean.setdefault("untieColIdFromLabel", True)
+    actions.append([op, table_id, col_id, props_clean])
     existantes.add(col_id)
 
 
 def _lire_colonnes_table(api_url, headers, doc_id, table_id):
     r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/columns", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, f"lecture colonnes {table_id}")
     return {c["id"]: c for c in r.json().get("columns", [])}
 
 
 def _recalc_deps_ids(cols_meta, noms_colonnes):
-    return [
+    ids = [
         cols_meta[nom]["fields"].get("colRef")
         for nom in noms_colonnes
         if nom in cols_meta and cols_meta[nom].get("fields", {}).get("colRef")
     ]
+    return ["L", *ids] if ids else None
 
 
 def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=None):
@@ -574,17 +579,12 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": True,
         "formula": 'p = Parametres.lookupOne(Cle="validation_conges_active")\nreturn True if not p else bool(p.Valeur)',
     })
-    deps_rythme = _recalc_deps_ids(cols_ag_meta, (
-        "Statut_Validation_Rythme", "Demande_Rythme", "Demande_Jour_JOP",
-        "Demande_Demi_Jour_JOP", "Demande_Date_Premier_JOP", "Demande_TP_Jours",
-    ))
     _upsert_colonne(actions, cols_ag, "Agents", "Rythme_Actif", {
         "label": "Rythme de travail actif",
         "type": "Choice",
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme == "Validé" and $Demande_Rythme:\n    return $Demande_Rythme\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
         "widgetOptions": json.dumps({"choices": RYTHMES_CHOICES}),
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Jour_JOP_Actif", {
@@ -593,7 +593,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme == "Validé":\n    if $Demande_Rythme == "5 jours (temps plein classique)":\n        return ""\n    if $Demande_Jour_JOP:\n        return $Demande_Jour_JOP\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
         "widgetOptions": json.dumps({"choices": JOURS_CHOICES}),
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Demi_Jour_JOP_Actif", {
@@ -602,7 +601,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme == "Validé":\n    if $Demande_Rythme != "4,5 jours (1/2 repos par semaine)":\n        return ""\n    if $Demande_Demi_Jour_JOP:\n        return $Demande_Demi_Jour_JOP\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
         "widgetOptions": json.dumps({"choices": CRENEAUX_JOP_CHOICES}),
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Date_Premier_JOP_Actif", {
@@ -611,7 +609,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme == "Validé":\n    if $Demande_Rythme != "4,5 jours (1 repos toutes les deux semaines)":\n        return None\n    if $Demande_Date_Premier_JOP:\n        return $Demande_Date_Premier_JOP\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
     })
     _upsert_colonne(actions, cols_ag, "Agents", "TP_Jours_Actif", {
         "label": "Jours de temps partiel actifs",
@@ -619,7 +616,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme == "Validé":\n    return $Demande_TP_Jours if $Demande_TP_Jours is not None else value\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Statut_Validation_Rythme", {
         "label": "Statut validation rythme",
@@ -640,7 +636,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'import datetime\np_val = Parametres.lookupOne(Cle="validation_conges_active")\nvalidation_active = True if not p_val else bool(p_val.Valeur)\nif $Statut_Validation_Rythme == "En attente" or ($Statut_Validation_Rythme == "Validé" and not validation_active):\n    return datetime.date.today()\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Decide_Par_Rythme", {
         "label": "Décidé par",
@@ -648,7 +643,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'if $Statut_Validation_Rythme in ["Validé", "Refusé"]:\n    p_val = Parametres.lookupOne(Cle="validation_conges_active")\n    validation_active = True if not p_val else bool(p_val.Valeur)\n    em = (user.Email or "").strip().lower()\n    if $Statut_Validation_Rythme == "Validé" and not validation_active and (not em or em == str($Email or "").strip().lower()):\n        return "Saisie prévisionnelle"\n    return user.Email if (user.Email and user.Email != "anon@getgrist.com") else (value or "Gestionnaire")\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Date_Decision_Rythme", {
         "label": "Date décision",
@@ -656,14 +650,11 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": 'import datetime\nif $Statut_Validation_Rythme in ["Validé", "Refusé"]:\n    return datetime.date.today()\nreturn value',
         "recalcWhen": 0,
-        "recalcDeps": deps_rythme,
     })
 
     # 5. Demandes_Periodes (formules et triggers)
     cols_dem_meta = _lire_colonnes_table(api_url, headers, doc_id, "Demandes_Periodes")
     cols_dem = set(cols_dem_meta.keys())
-    deps_statut = _recalc_deps_ids(cols_dem_meta, ("Motif_Conge", "Activite_Libre"))
-    deps_decision = _recalc_deps_ids(cols_dem_meta, ("Statut_Validation",))
 
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Creneau", {
         "type": "Choice",
@@ -682,7 +673,6 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": FORMULE_STATUT_VALIDATION,
         "recalcWhen": 0,
-        "recalcDeps": deps_statut,
         "widgetOptions": json.dumps({"choices": STATUTS_VALIDATION_CHOICES}),
     })
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Type_Demande", {
@@ -711,14 +701,12 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": False,
         "formula": FORMULE_DECIDE_PAR,
         "recalcWhen": 0,
-        "recalcDeps": deps_decision,
     })
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Date_Decision", {
         "type": "DateTime:Europe/Paris",
         "isFormula": False,
         "formula": 'NOW() if $Statut_Validation in ("Validée", "Refusée") else None',
         "recalcWhen": 0,
-        "recalcDeps": deps_decision,
     })
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Date_de_saisie", {
         "type": "DateTime:Europe/Paris",
@@ -747,14 +735,55 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "widgetOptions": json.dumps({"choices": CRENEAUX_DEMANDE_CHOICES}),
     })
 
-    requests.post(
+    r_apply = requests.post(
         f"{api_url}/docs/{doc_id}/apply",
         headers=headers,
         json=actions,
         timeout=REQUEST_TIMEOUT,
-    ).raise_for_status()
-    print(f"Configuration des colonnes et formules appliquée ({len(actions)} opérations).")
-    return len(actions)
+    )
+    verifier_reponse_grist(r_apply, "apply configurer_colonnes")
+
+    # 7. Dépendances recalcDeps appliquées via UpdateRecord sur _grist_Tables_column
+    # (ModifyColumn rejette recalcDeps côté sandbox Grist avec AssertionError)
+    cols_ag_post = _lire_colonnes_table(api_url, headers, doc_id, "Agents")
+    cols_dem_post = _lire_colonnes_table(api_url, headers, doc_id, "Demandes_Periodes")
+    deps_rythme = _recalc_deps_ids(cols_ag_post, (
+        "Statut_Validation_Rythme", "Demande_Rythme", "Demande_Jour_JOP",
+        "Demande_Demi_Jour_JOP", "Demande_Date_Premier_JOP", "Demande_TP_Jours",
+    ))
+    deps_statut = _recalc_deps_ids(cols_dem_post, ("Motif_Conge", "Activite_Libre"))
+    deps_decision = _recalc_deps_ids(cols_dem_post, ("Statut_Validation",))
+
+    actions_recalc = []
+    for col_nom in (
+        "Rythme_Actif", "Jour_JOP_Actif", "Demi_Jour_JOP_Actif",
+        "Date_Premier_JOP_Actif", "TP_Jours_Actif",
+        "Date_Demande", "Decide_Par_Rythme", "Date_Decision_Rythme",
+    ):
+        col_ref = cols_ag_post.get(col_nom, {}).get("fields", {}).get("colRef")
+        if col_ref:
+            actions_recalc.append(["UpdateRecord", "_grist_Tables_column", col_ref, {"recalcWhen": 0, "recalcDeps": deps_rythme}])
+    for col_nom, deps in (
+        ("Statut_Validation", deps_statut),
+        ("Decide_par", deps_decision),
+        ("Date_Decision", deps_decision),
+    ):
+        col_ref = cols_dem_post.get(col_nom, {}).get("fields", {}).get("colRef")
+        if col_ref:
+            actions_recalc.append(["UpdateRecord", "_grist_Tables_column", col_ref, {"recalcWhen": 0, "recalcDeps": deps}])
+
+    if actions_recalc:
+        r_recalc = requests.post(
+            f"{api_url}/docs/{doc_id}/apply",
+            headers=headers,
+            json=actions_recalc,
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_recalc, "apply recalcDeps _grist_Tables_column")
+
+    total_ops = len(actions) + len(actions_recalc)
+    print(f"Configuration des colonnes et formules appliquée ({total_ops} opérations).")
+    return total_ops
 
 
 if __name__ == "__main__":

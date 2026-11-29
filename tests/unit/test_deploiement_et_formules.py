@@ -18,6 +18,7 @@ ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+import config as cfg
 import configurer_colonnes as cc
 import configurer_droits_planning as cdp
 import configurer_vues_agents as cva
@@ -289,12 +290,13 @@ class _MockGristServer:
         self.next_col_id = 10
         self.next_rec_id = 100
         self.meta = {
-            "_grist_Views": [],
-            "_grist_Pages": [],
+            "_grist_Views": [{"id": 1, "fields": {"name": "Table1", "type": "record", "layoutSpec": ""}}],
+            "_grist_Pages": [{"id": 1, "fields": {"viewRef": 1, "pagePos": 1, "indentation": 0}}],
             "_grist_Views_section": [],
             "_grist_ACLResources": [{"id": 1, "fields": {"tableId": "*", "colIds": "*"}}],
             "_grist_ACLRules": [{"id": 1, "fields": {"resource": 1, "rulePos": 0.1, "userAttributes": ""}}],
         }
+        self.next_default_page_pos = 2
         self.actions_log = []
 
     def _resp(self, payload, status=200):
@@ -346,6 +348,15 @@ class _MockGristServer:
                     cols[c["id"]] = self.next_col_id
                     self.next_col_id += 1
                 self.tables[spec["id"]] = {"id": tid, "cols": cols, "records": []}
+                # Comme Grist réel, la création d'une table crée une vue et une page par défaut
+                vid = self.next_rec_id
+                self.next_rec_id += 1
+                pid = self.next_rec_id
+                self.next_rec_id += 1
+                pos = self.next_default_page_pos
+                self.next_default_page_pos += 1
+                self.meta["_grist_Views"].append({"id": vid, "fields": {"name": spec["id"], "type": "record", "layoutSpec": ""}})
+                self.meta["_grist_Pages"].append({"id": pid, "fields": {"viewRef": vid, "pagePos": pos, "indentation": 0}})
             return self._resp({"tables": [{"id": s["id"]} for s in json.get("tables", [])]})
 
         if url.endswith("/apply"):
@@ -413,14 +424,72 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert len(server.tables["Planning"]["records"]) == 365
     assert len(server.tables["Jours_Feries"]["records"]) == 11
     assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
-    assert len(server.meta["_grist_Views"]) == 17
     assert len(server.meta["_grist_Pages"]) == 17
     assert os.path.isfile(res1["acl"]["sauvegarde"])
+
+    # Vérification stricte du menu latéral : aucune page de table brute, ordre et indentation exacts des 17 pages
+    expected_menu = [
+        (cva.VUE_SITUATION, 0),
+        (cva.VUE_PLANNING, 0),
+        (cva.VUE_MON_ESPACE, 0),
+        (cva.VUE_DECLARER, 1),
+        (cva.VUE_RYTHME, 1),
+        (cva.VUE_AIDE, 0),
+        (cvg.VUE_ESPACE_GESTIONNAIRES, 0),
+        (cvg.VUE_ARBITRAGE, 1),
+        (cvg.VUE_HISTORIQUE, 1),
+        (cvg.VUE_SAISIE_TIERS, 1),
+        (cvg.VUE_EVENEMENTS, 1),
+        (cvg.VUE_GESTION_AGENTS, 1),
+        (cvg.VUE_SYNTHESE, 1),
+        (cvg.VUE_PARAMETRES, 1),
+        (cvg.VUE_LEGENDE_CODES, 1),
+        (cvg.VUE_JOURS_FERIES, 1),
+        (cvg.VUE_VACANCES, 1),
+    ]
+    view_name_by_id = {v["id"]: v["fields"]["name"] for v in server.meta["_grist_Views"]}
+    actual_menu_1 = [
+        (view_name_by_id[p["fields"]["viewRef"]], p["fields"]["indentation"])
+        for p in sorted(server.meta["_grist_Pages"], key=lambda x: x["fields"]["pagePos"])
+    ]
+    assert actual_menu_1 == expected_menu
+    assert not any(nom in cva.TABLES_BRUTES_A_MASQUER for nom, _ in actual_menu_1)
 
     # Vérification stricte : tous les appels HTTP ont un timeout explicite et aucune règle ACL n'a de courriel en dur
     assert all(t == 20 for t in server.timeouts)
     for regle in server.meta["_grist_ACLRules"]:
         assert "@" not in str(regle["fields"].get("aclFormula", ""))
+
+    # Vérification stricte : jamais de recalcDeps dans AddColumn/ModifyColumn (rejeté par le sandbox Grist),
+    # untieColIdFromLabel=True dès qu'un label est passé, et recalcDeps via UpdateRecord sur _grist_Tables_column
+    for act in server.actions_log:
+        if act[0] in ("AddColumn", "ModifyColumn") and len(act) >= 4 and isinstance(act[3], dict):
+            assert "recalcDeps" not in act[3], f"recalcDeps interdit dans {act[0]} ({act[1]}.{act[2]})"
+            if "label" in act[3]:
+                assert act[3].get("untieColIdFromLabel") is True, f"untieColIdFromLabel manquant sur {act[1]}.{act[2]}"
+
+    # Vérification stricte : 100 % des tables et colonnes citées dans RESSOURCES_ACL existent dans le schéma déployé
+    for res in cdp.RESSOURCES_ACL:
+        t_id = res["tableId"]
+        c_ids = res["colIds"]
+        if t_id == "*":
+            continue
+        assert t_id in server.tables, f"Table ACL absente du schéma déployé : {t_id}"
+        if c_ids != "*":
+            cols_table = set(server.tables[t_id]["cols"].keys())
+            for col_nom in (c.strip() for c in c_ids.split(",") if c.strip()):
+                assert col_nom in cols_table, f"Colonne ACL absente du schéma déployé : {t_id}.{col_nom}"
+
+    recalc_actions = [
+        act for act in server.actions_log
+        if act[0] == "UpdateRecord" and act[1] == "_grist_Tables_column"
+        and len(act) >= 4 and isinstance(act[3], dict) and "recalcDeps" in act[3]
+    ]
+    assert len(recalc_actions) == 11
+    for act in recalc_actions:
+        assert isinstance(act[2], int) and act[2] > 0
+        deps = act[3]["recalcDeps"]
+        assert deps is None or (isinstance(deps, list) and len(deps) >= 2 and deps[0] == "L")
 
     nb_vues_1 = len(server.meta["_grist_Views"])
     nb_pages_1 = len(server.meta["_grist_Pages"])
@@ -435,6 +504,11 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert len(server.meta["_grist_Views_section"]) == nb_sections_1
     assert len(server.tables["Parametres"]["records"]) == nb_params_1
     assert len(server.tables["Agents"]["records"]) == nb_agents_1
+    actual_menu_2 = [
+        (view_name_by_id[p["fields"]["viewRef"]], p["fields"]["indentation"])
+        for p in sorted(server.meta["_grist_Pages"], key=lambda x: x["fields"]["pagePos"])
+    ]
+    assert actual_menu_2 == expected_menu
 
 
 def test_sauvegarde_et_restauration_acl(monkeypatch, tmp_path):
@@ -468,3 +542,140 @@ def test_sauvegarde_et_restauration_acl(monkeypatch, tmp_path):
         "https://grist.exemple.fr/api", {"Authorization": "Bearer fake"}, chemin_post, doc_id="DOC_ACL"
     )
     assert len(server.meta["_grist_ACLRules"]) == nb_avant
+
+
+def test_recalc_deps_ids_encodage_grist():
+    cols_meta = {
+        "Motif_Conge": {"fields": {"colRef": 12}},
+        "Activite_Libre": {"fields": {"colRef": 15}},
+        "Sans_Ref": {"fields": {}},
+    }
+    assert cc._recalc_deps_ids(cols_meta, ("Motif_Conge", "Activite_Libre")) == ["L", 12, 15]
+    assert cc._recalc_deps_ids(cols_meta, ("Motif_Conge", "Inconnue", "Sans_Ref")) == ["L", 12]
+    assert cc._recalc_deps_ids(cols_meta, ("Inconnue", "Sans_Ref")) is None
+    assert cc._recalc_deps_ids(cols_meta, ()) is None
+
+
+@pytest.mark.parametrize("entree,attendu", [
+    ("", ""),
+    (None, ""),
+    ("   ", ""),
+    ("https://grist.numerique.gouv.fr", "https://grist.numerique.gouv.fr/api"),
+    ("https://grist.numerique.gouv.fr/", "https://grist.numerique.gouv.fr/api"),
+    ("https://grist.numerique.gouv.fr/api", "https://grist.numerique.gouv.fr/api"),
+    ("https://grist.numerique.gouv.fr/api/", "https://grist.numerique.gouv.fr/api"),
+    ("https://grist.numerique.gouv.fr/o/mon-org", "https://grist.numerique.gouv.fr/o/mon-org/api"),
+    ("https://grist.numerique.gouv.fr/o/mon-org/", "https://grist.numerique.gouv.fr/o/mon-org/api"),
+    ("https://grist.numerique.gouv.fr/o/mon-org/api/", "https://grist.numerique.gouv.fr/o/mon-org/api"),
+])
+def test_normaliser_grist_api_url(entree, attendu):
+    assert cfg.normaliser_grist_api_url(entree) == attendu
+
+
+def test_verifier_reponse_grist_affiche_corps_erreur(capsys):
+    resp = MagicMock()
+    resp.status_code = 500
+    resp.text = '{"error":"[Sandbox] AssertionError"}'
+    resp.raise_for_status.side_effect = RuntimeError("HTTP 500")
+
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        cfg.verifier_reponse_grist(resp, "apply test")
+
+    out = capsys.readouterr().out
+    assert "HTTP 500" in out
+    assert "[Sandbox] AssertionError" in out
+
+
+def test_purge_et_restauration_acl_preservent_ressource_regle_systeme(monkeypatch, tmp_path):
+    """Vérifie qu'avec un doc vierge (id=1 sur tableId=''), la purge et le rollback ne cassent jamais ACLRule 1."""
+    server = _MockGristServer("DOC_ACL_VIERGE")
+    # État exact d'un document Grist neuf : ressource id=1 = ("", ""), règle id=1 -> resource=1
+    server.meta["_grist_ACLResources"] = [{"id": 1, "fields": {"tableId": "", "colIds": ""}}]
+    server.meta["_grist_ACLRules"] = [{"id": 1, "fields": {"resource": 1, "rulePos": 1, "userAttributes": ""}}]
+
+    monkeypatch.setattr("requests.get", server.get)
+    monkeypatch.setattr("requests.post", server.post)
+    monkeypatch.setattr("requests.patch", server.patch)
+
+    dossier = str(tmp_path / "acl_backups")
+    headers = {"Authorization": "Bearer fake"}
+    api_url = "https://grist.exemple.fr/api"
+
+    res = cdp.configurer_droits_planning(
+        api_url=api_url, headers=headers, doc_id="DOC_ACL_VIERGE", annee=2028, dossier_sauvegardes=dossier
+    )
+    # ACLRule 1 pointe désormais vers la ressource ("*", "*") nouvellement créée (id > 1)
+    regle_1 = next(r for r in server.meta["_grist_ACLRules"] if r["id"] == 1)
+    res_id_1 = regle_1["fields"]["resource"]
+    assert res_id_1 > 1
+
+    # La purge ne doit PAS supprimer la ressource encore référencée par ACLRule 1
+    cdp.purger_anciennes_regles(api_url, headers, doc_id="DOC_ACL_VIERGE")
+    ids_restants = {r["id"] for r in server.meta["_grist_ACLResources"]}
+    assert 1 in ids_restants
+    assert res_id_1 in ids_restants
+
+    # La restauration depuis la sauvegarde initiale doit remettre ACLRule 1 sur resource=1 sans référence orpheline
+    cdp.restaurer_regles(api_url, headers, res["sauvegarde"], doc_id="DOC_ACL_VIERGE")
+    regle_1_apres = next(r for r in server.meta["_grist_ACLRules"] if r["id"] == 1)
+    ids_apres = {r["id"] for r in server.meta["_grist_ACLResources"]}
+    assert regle_1_apres["fields"]["resource"] in ids_apres
+    assert regle_1_apres["fields"]["resource"] == 1
+
+
+def test_formule_situation_du_jour_unifiee_sans_attribut_planning():
+    """Vérifie que FORMULE_SITUATION_JOUR_HTML s'exécute sur Planning_HTML sans $Date/$Operations/$Etat_Agents."""
+    from widgets.formule_infobulles import FORMULE_SITUATION_JOUR_HTML
+
+    for interdit in ("$Date", "$Operations", "$Etat_Agents", "Planning_2027", "ORDER_MAP", "Dijon", "2027"):
+        assert interdit not in FORMULE_SITUATION_JOUR_HTML, f"Référence interdite dans FORMULE_SITUATION_JOUR_HTML : {interdit}"
+
+    class _Table:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def lookupRecords(self, **kwargs):
+            res = list(self._rows)
+            for k, v in kwargs.items():
+                if k == "sort_by":
+                    res.sort(key=lambda r: getattr(r, v))
+                else:
+                    res = [r for r in res if getattr(r, k, None) == v]
+            return res
+
+    agents_rows = [
+        SimpleNamespace(Code="DUP", Nom="Alice DUPONT", Actif=True, Ordre_Affichage=1, Brigade="Antenne A"),
+        SimpleNamespace(Code="MAR", Nom="Paul MARTIN", Actif=True, Ordre_Affichage=2, Brigade="Antenne B"),
+        SimpleNamespace(Code="TOUS", Nom="Tous les agents", Actif=True, Ordre_Affichage=99, Brigade=""),
+    ]
+    planning_rows = [
+        SimpleNamespace(
+            Date=datetime.date(2028, 3, 15),
+            Etat_Agents=json.dumps({"DUP": ["", ""], "MAR": ["CA", "CA"]}),
+            Operations="Opération terrain",
+            Est_Ferie=False,
+        ),
+        SimpleNamespace(
+            Date=datetime.date(2028, 3, 16),
+            Etat_Agents=json.dumps({"DUP": ["JTEL", "JTEL"], "MAR": ["", ""]}),
+            Operations="",
+            Est_Ferie=False,
+        ),
+    ]
+    ns = {
+        "Agents": _Table(agents_rows),
+        "Planning": _Table(planning_rows),
+        "Demandes_Periodes": _Table([]),
+        "Referentiel_Codes": _Table([SimpleNamespace(Code="CA", Categorie="Absence", Compte_Absent=True)]),
+        "Types_Evenements": _Table([]),
+        "Evenements_Collectifs": _Table([]),
+        "TODAY": lambda: datetime.date(2028, 3, 15),
+    }
+    wrapped = "def _eval():\n" + "\n".join("    " + line for line in FORMULE_SITUATION_JOUR_HTML.splitlines()) + "\n"
+    exec(compile(wrapped, "<FORMULE_SITUATION_JOUR_HTML>", "exec"), ns)
+    html = ns["_eval"]()
+    assert isinstance(html, str) and "<!DOCTYPE html>" in html
+    assert 'min="2028-03-15" max="2028-03-16" value="2028-03-15"' in html
+    assert "Alice DUPONT" in html
+    assert "Paul MARTIN" in html
+    assert "Tous les agents" not in html

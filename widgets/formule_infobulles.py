@@ -550,42 +550,31 @@ except ImportError:
     from formule_semainier import FORMULE_SEMAINIER_HTML
 
 
-# 3. Formule Situation du jour HTML
-FORMULE_SITUATION_JOUR_HTML = """import json
+# 3. Formule Situation du jour HTML (tableau de bord unifié sur Planning_HTML)
+FORMULE_SITUATION_JOUR_HTML = '''import json
+import datetime
 
-months = ["", "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
-days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-
-dt = $Date
-date_fr = f"{days[dt.weekday()]} {dt.day} {months[dt.month]} {dt.year}"
-op = str($Operations or "").strip()
-
-ORDER_MAP = {}
 all_agents = [a for a in Agents.lookupRecords(Actif=True) if getattr(a, "Code", "") != "TOUS" and a.Nom != "Tous les agents"]
 all_agents.sort(key=lambda a: (int(getattr(a, "Ordre_Affichage", 0) or 0) or 100, str(getattr(a, "Brigade", "") or ""), a.Nom.split()[-1]))
 agents_map = {a.Code: a.Nom for a in all_agents}
-ea = json.loads($Etat_Agents) if $Etat_Agents else {}
 
-comments_map = {}
-for d in Demandes_Periodes.lookupRecords(Est_Valide=True):
+# Demandes validées avec commentaires
+dem_rows = list(Demandes_Periodes.lookupRecords(Est_Valide=True))
+dem_list = []
+for d in dem_rows:
     comm = str(d.Commentaire or "").strip()
     if not comm:
         continue
     c_agent = getattr(d, "Code_Agent", "") or ""
     d_deb = d.Date_Debut
     d_fin = d.Date_Fin or d_deb
-    if c_agent and d_deb and d_deb <= dt <= d_fin:
-        if c_agent not in comments_map:
-            comments_map[c_agent] = {}
+    if c_agent and d_deb:
         cr = getattr(d, "Creneau", "") or "Journée entière"
-        m_motif = str(getattr(d, "Motif", "") or "").strip()
-        if cr == "Matin uniquement":
-            comments_map[c_agent]["Matin"] = (m_motif, comm)
-        elif cr == "Après-midi uniquement":
-            comments_map[c_agent]["Après-midi"] = (m_motif, comm)
-        else:
-            comments_map[c_agent]["Matin"] = (m_motif, comm)
-            comments_map[c_agent]["Après-midi"] = (m_motif, comm)
+        m_motif = str(getattr(d, "Motif", "") or "").strip().upper()
+        dem_list.append((c_agent, d_deb, d_fin, cr, m_motif, comm))
+
+months = ["", "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+days_fr = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
 
 def _norm_act_label(val):
     u = " ".join(str(val or "").strip().upper().split())
@@ -630,32 +619,33 @@ try:
 except Exception:
     pass
 
-day_act_abs = set(act_abs_base)
+ev_abs_list = []
 try:
     for ev in Evenements_Collectifs.lookupRecords():
         d_deb = getattr(ev, "Date_Debut", None)
         if not d_deb:
             continue
         d_fin = getattr(ev, "Date_Fin", None) or d_deb
-        if not (d_deb <= dt <= d_fin):
-            continue
         te = getattr(ev, "Type_Evenement", None)
         te_id = getattr(te, "id", te)
         if bool(getattr(te, "Compte_Absent", False)) or (te_id in types_abs_ids):
+            lbls = set()
             nom_te = getattr(te, "Nom", "") if hasattr(te, "Nom") else ""
             for raw_lbl in (getattr(ev, "Intitule", ""), nom_te):
                 lbl_n = _norm_act_label(raw_lbl)
                 if lbl_n:
-                    day_act_abs.add(lbl_n)
+                    lbls.add(lbl_n)
                     if lbl_n in _ALIASES_ACT:
-                        day_act_abs.add(_ALIASES_ACT[lbl_n])
+                        lbls.add(_ALIASES_ACT[lbl_n])
+            if lbls:
+                ev_abs_list.append((d_deb, d_fin, lbls))
 except Exception:
     pass
 
 has_act_abs_config = bool(act_abs_base)
 tel_codes = {"JTEL", "1/2 JTEL"}
 
-def slot_cat(val):
+def slot_cat(val, day_act_abs):
     u = _norm_act_label(val)
     if not u or u in ("CASE VIDE", "CASE VIDE (PRESENCE NORMALE)"):
         return "pres"
@@ -668,153 +658,604 @@ def slot_cat(val):
         return "act_abs"
     return "pres"
 
-presents = []
-teletravail = []
-absents_activite = []
-conges_repos = []
+pl_rows = Planning.lookupRecords(sort_by="Date")
 
-for code, nom in agents_map.items():
-    slots = ea.get(code, ["", ""])
-    matin = str(slots[0]).strip() if len(slots) > 0 and slots[0] is not None else ""
-    aprem = str(slots[1]).strip() if len(slots) > 1 and slots[1] is not None else ""
-    
-    c_info = comments_map.get(code)
-    comm_m = ""
-    comm_am = ""
-    if c_info:
-        motif_m, c_m = c_info.get("Matin", ("", ""))
-        clean_m = matin.replace("1/2 ", "").strip().upper() if matin else ""
-        if clean_m and clean_m == motif_m.upper():
-            comm_m = c_m
+days_data = {}
+all_dates = []
 
-        motif_am, c_am = c_info.get("Après-midi", ("", ""))
-        clean_am = aprem.replace("1/2 ", "").strip().upper() if aprem else ""
-        if clean_am and clean_am == motif_am.upper():
-            comm_am = c_am
+for r in pl_rows:
+    dt = r.Date
+    if not dt:
+        continue
+    iso_date = dt.isoformat()
+    all_dates.append(iso_date)
+    date_label = f"{days_fr[dt.weekday()]} {dt.day} {months[dt.month]} {dt.year}"
+    ea = json.loads(r.Etat_Agents) if r.Etat_Agents else {}
+    op = str(r.Operations or "").strip()
+    est_ferie = bool(getattr(r, "Est_Ferie", False))
 
-    cat_m = slot_cat(matin)
-    cat_a = slot_cat(aprem)
-    if comm_m and comm_am:
-        comm_full = comm_m if comm_m == comm_am else f"Matin : {comm_m}\\nAprès-midi : {comm_am}"
-    else:
-        comm_full = comm_m or comm_am
+    day_act_abs = set(act_abs_base)
+    for d_deb, d_fin, lbls in ev_abs_list:
+        if d_deb <= dt <= d_fin:
+            day_act_abs.update(lbls)
 
-    if matin == aprem or cat_m == cat_a:
-        if matin == aprem:
-            tag = f" [{matin}]" if matin else ""
-        elif matin and aprem:
-            tag = f" [{matin} (Matin) / {aprem} (Après-midi)]"
-        elif matin:
-            tag = f" [{matin} (Matin)]"
+    presents = []
+    teletravail = []
+    absents_activite = []
+    conges_repos = []
+
+    for code, nom in agents_map.items():
+        slots = ea.get(code, ["", ""])
+        matin = str(slots[0]).strip() if len(slots) > 0 and slots[0] is not None else ""
+        aprem = str(slots[1]).strip() if len(slots) > 1 and slots[1] is not None else ""
+
+        comm_m, comm_am = "", ""
+        for d_code, d_deb, d_fin, cr, m_motif, comm in dem_list:
+            if d_code != code:
+                continue
+            if d_deb <= dt <= d_fin:
+                if cr == "Matin uniquement":
+                    if matin.replace("1/2 ", "").strip().upper() == m_motif:
+                        comm_m = comm
+                elif cr == "Après-midi uniquement":
+                    if aprem.replace("1/2 ", "").strip().upper() == m_motif:
+                        comm_am = comm
+                else:
+                    if matin.replace("1/2 ", "").strip().upper() == m_motif:
+                        comm_m = comm
+                    if aprem.replace("1/2 ", "").strip().upper() == m_motif:
+                        comm_am = comm
+
+        cat_m = slot_cat(matin, day_act_abs)
+        cat_a = slot_cat(aprem, day_act_abs)
+        comm_full = comm_m if comm_m == comm_am else (f"Matin : {comm_m} | Après-midi : {comm_am}" if (comm_m and comm_am) else (comm_m or comm_am))
+
+        if matin == aprem or cat_m == cat_a:
+            if matin == aprem:
+                tag = f" [{matin}]" if matin else ""
+            elif matin and aprem:
+                tag = f" [{matin} (Matin) / {aprem} (Après-midi)]"
+            elif matin:
+                tag = f" [{matin} (Matin)]"
+            else:
+                tag = f" [{aprem} (Après-midi)]"
+
+            if cat_m == "tel":
+                teletravail.append((f"{nom}{tag}", comm_full))
+            elif cat_m == "abs":
+                conges_repos.append((f"{nom}{tag}", comm_full))
+            elif cat_m == "act_abs":
+                absents_activite.append((f"{nom}{tag}", comm_full))
+            else:
+                presents.append((f"{nom}{tag}", comm_full))
         else:
-            tag = f" [{aprem} (Après-midi)]"
+            tag_m = f" [{matin}] (Matin)" if matin else " (Matin)"
+            if cat_m == "tel":
+                teletravail.append((f"{nom}{tag_m}", comm_m))
+            elif cat_m == "abs":
+                conges_repos.append((f"{nom}{tag_m}", comm_m))
+            elif cat_m == "act_abs":
+                absents_activite.append((f"{nom}{tag_m}", comm_m))
+            else:
+                presents.append((f"{nom}{tag_m}", comm_m))
 
-        if cat_m == "tel":
-            teletravail.append((f"{nom}{tag}", comm_full))
-        elif cat_m == "abs":
-            conges_repos.append((f"{nom}{tag}", comm_full))
-        elif cat_m == "act_abs":
-            absents_activite.append((f"{nom}{tag}", comm_full))
-        else:
-            presents.append((f"{nom}{tag}", comm_full))
-    else:
-        tag_m = f" [{matin}] (Matin)" if matin else " (Matin)"
-        if cat_m == "tel":
-            teletravail.append((f"{nom}{tag_m}", comm_m))
-        elif cat_m == "abs":
-            conges_repos.append((f"{nom}{tag_m}", comm_m))
-        elif cat_m == "act_abs":
-            absents_activite.append((f"{nom}{tag_m}", comm_m))
-        else:
-            presents.append((f"{nom}{tag_m}", comm_m))
+            tag_a = f" [{aprem}] (Après-midi)" if aprem else " (Après-midi)"
+            if cat_a == "tel":
+                teletravail.append((f"{nom}{tag_a}", comm_am))
+            elif cat_a == "abs":
+                conges_repos.append((f"{nom}{tag_a}", comm_am))
+            elif cat_a == "act_abs":
+                absents_activite.append((f"{nom}{tag_a}", comm_am))
+            else:
+                presents.append((f"{nom}{tag_a}", comm_am))
 
-        tag_a = f" [{aprem}] (Après-midi)" if aprem else " (Après-midi)"
-        if cat_a == "tel":
-            teletravail.append((f"{nom}{tag_a}", comm_am))
-        elif cat_a == "abs":
-            conges_repos.append((f"{nom}{tag_a}", comm_am))
-        elif cat_a == "act_abs":
-            absents_activite.append((f"{nom}{tag_a}", comm_am))
-        else:
-            presents.append((f"{nom}{tag_a}", comm_am))
+    days_data[iso_date] = {
+        "date": iso_date,
+        "label": date_label,
+        "weekday": dt.weekday(),
+        "is_we": dt.weekday() >= 5,
+        "is_ferie": est_ferie,
+        "op": op,
+        "presents": presents,
+        "teletravail": teletravail,
+        "absents_activite": absents_activite,
+        "conges_repos": conges_repos
+    }
 
-op_badge = f'<span style="background: #e0e7ff; color: #3730a3; padding: 3px 8px; border-radius: 4px; font-weight: 600; font-size: 13px; margin-left: 10px;">{op}</span>' if op else ""
+json_data_str = json.dumps(days_data, ensure_ascii=False).replace("<", r"<").replace(">", r">")
+dates_json_str = json.dumps(all_dates)
+has_act_abs_json = json.dumps(has_act_abs_config)
 
-def render_list(items):
-    if not items:
-        return '<div style="color: #94a3b8; font-style: italic; font-size: 12px; padding: 4px 0;">Aucun agent</div>'
-    items_html = []
-    for it in items:
-        if isinstance(it, tuple):
-            text, comm = it
-        else:
-            text, comm = it, ""
-        comm_clean = str(comm or "").replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-        t_attr = f' title="{comm_clean}"' if comm_clean else ""
-        cur = "cursor: help; " if comm_clean else ""
-        items_html.append(f'<li style="{cur}margin-bottom: 4px; padding: 3px 8px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 13px; color: #1e293b; list-style: none;"{t_attr}>{text}</li>')
-    return f'<ul style="margin: 0; padding: 0;">{"".join(items_html)}</ul>'
+today = TODAY()
+min_date = all_dates[0] if all_dates else ""
+max_date = all_dates[-1] if all_dates else ""
+default_date = today.isoformat() if (today and today.isoformat() in days_data) else min_date
 
-show_act_abs = has_act_abs_config or bool(absents_activite)
-kpi_act_abs = (
-    f'      <div style="background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 600;">'
-    f'🟠 Activités absentes : {len(absents_activite)}'
-    f'</div>'
-    if show_act_abs else ""
-)
-col_act_abs = (
-    f'    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 12px;">'
-    f'<div style="font-size: 14px; font-weight: 700; color: #92400e; margin-bottom: 8px; border-bottom: 1px solid #fde68a; padding-bottom: 4px;">'
-    f'🟠 Activités (comptées absentes) ({len(absents_activite)})'
-    f'</div>'
-    f'{render_list(absents_activite)}'
-    f'</div>'
-    if show_act_abs else ""
-)
-
-return f\"\"\"<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; color: #0f172a; box-shadow: 0 1px 3px rgba(0,0,0,0.05); max-width: 900px; margin: 0 auto;">
-  <div style="border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 14px;">
-    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-      <div style="font-size: 18px; font-weight: 700; color: #1e293b;">
-        📅 {date_fr}{op_badge}
+html = []
+html.append(f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+* {{ box-sizing: border-box; }}
+body {{
+  margin: 0;
+  padding: 14px 18px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: #f8fafc;
+  color: #0f172a;
+}}
+.sit-wrap {{
+  max-width: 1100px;
+  margin: 0 auto;
+}}
+.sit-header-card {{
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 16px 20px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  margin-bottom: 16px;
+}}
+.nav-row {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+}}
+.nav-controls {{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}}
+.nav-btn {{
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}}
+.nav-btn:hover {{
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}}
+.nav-btn-primary {{
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}}
+.nav-btn-primary:hover {{
+  background: #0369a1;
+  border-color: #0369a1;
+  color: #ffffff;
+}}
+.date-input {{
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+}}
+.date-input:focus {{
+  outline: none;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+}}
+.date-banner {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}}
+.current-date-title {{
+  font-size: 20px;
+  font-weight: 700;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}}
+.badge-op {{
+  background: #e0e7ff;
+  color: #3730a3;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #c7d2fe;
+}}
+.badge-we {{
+  background: #fef3c7;
+  color: #92400e;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #fde68a;
+}}
+.badge-ferie {{
+  background: #fee2e2;
+  color: #991b1b;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #fecaca;
+}}
+.kpi-row {{
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}}
+.kpi-badge {{
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}}
+.kpi-presents {{
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+}}
+.kpi-teletravail {{
+  background: #cffafe;
+  border: 1px solid #67e8f9;
+  color: #0e7490;
+}}
+.kpi-conges {{
+  background: #f3e8ff;
+  border: 1px solid #d8b4fe;
+  color: #6b21a8;
+}}
+.kpi-abs-activite {{
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}}
+.columns-grid {{
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}}
+.columns-grid.columns-grid-4 {{
+  grid-template-columns: repeat(4, 1fr);
+}}
+@media (max-width: 850px) {{
+  .columns-grid,
+  .columns-grid.columns-grid-4 {{
+    grid-template-columns: 1fr;
+  }}
+}}
+.col-card {{
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 14px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+}}
+.col-presents {{
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+}}
+.col-teletravail {{
+  border: 1px solid #a5f3fc;
+  background: #ecfeff;
+}}
+.col-conges {{
+  border: 1px solid #e9d5ff;
+  background: #faf5ff;
+}}
+.col-abs-activite {{
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+}}
+.col-title {{
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}}
+.col-presents .col-title {{
+  color: #166534;
+  border-bottom: 1px solid #bbf7d0;
+}}
+.col-teletravail .col-title {{
+  color: #0e7490;
+  border-bottom: 1px solid #a5f3fc;
+}}
+.col-conges .col-title {{
+  color: #6b21a8;
+  border-bottom: 1px solid #e9d5ff;
+}}
+.col-abs-activite .col-title {{
+  color: #92400e;
+  border-bottom: 1px solid #fde68a;
+}}
+.agent-list {{
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}}
+.agent-item {{
+  padding: 6px 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1.3;
+}}
+.agent-item-with-comm {{
+  cursor: help;
+  border-left: 3px solid #0284c7;
+}}
+.comm-dot {{
+  color: #0284c7;
+  font-size: 11px;
+  font-weight: bold;
+  margin-left: 6px;
+}}
+.empty-msg {{
+  color: #94a3b8;
+  font-style: italic;
+  font-size: 12px;
+  padding: 8px 0;
+  text-align: center;
+}}
+</style>
+</head>
+<body>
+<div class="sit-wrap">
+  <div class="sit-header-card">
+    <div class="nav-row">
+      <div class="nav-controls">
+        <button id="btn-prev-week" class="nav-btn" title="Reculer d'une semaine">« -7 j</button>
+        <button id="btn-prev" class="nav-btn" title="Jour précédent">◀ Précédent</button>
+        <button id="btn-today" class="nav-btn nav-btn-primary" title="Aller à la date courante">Aujourd'hui</button>
+        <button id="btn-next" class="nav-btn" title="Jour suivant">Suivant ▶</button>
+        <button id="btn-next-week" class="nav-btn" title="Avancer d'une semaine">+7 j »</button>
+        <input type="date" id="date-picker" class="date-input" min="{min_date}" max="{max_date}" value="{default_date}">
       </div>
+      <div id="kpi-container" class="kpi-row"></div>
     </div>
-    <div style="display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap;">
-      <div style="background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 600;">
-        🟢 Présents en service : {len(presents)}
-      </div>
-      <div style="background: #cffafe; border: 1px solid #67e8f9; color: #0e7490; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 600;">
-        🔵 Télétravail : {len(teletravail)}
-      </div>
-{kpi_act_abs}
-      <div style="background: #f3e8ff; border: 1px solid #d8b4fe; color: #6b21a8; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 600;">
-        🟣 Congés et repos : {len(conges_repos)}
-      </div>
+    <div class="date-banner">
+      <div id="date-title" class="current-date-title"></div>
+      <div id="extra-badges" style="display:flex; gap:8px; align-items:center;"></div>
     </div>
   </div>
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
-    <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 14px; font-weight: 700; color: #166534; margin-bottom: 8px; border-bottom: 1px solid #bbf7d0; padding-bottom: 4px;">
-        🟢 Présents en service ({len(presents)})
-      </div>
-      {render_list(presents)}
+
+  <div id="columns-grid" class="columns-grid">
+    <div class="col-card col-presents">
+      <div id="head-presents" class="col-title">🟢 Présents en service</div>
+      <ul id="list-presents" class="agent-list"></ul>
     </div>
-    <div style="background: #ecfeff; border: 1px solid #a5f3fc; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 14px; font-weight: 700; color: #0e7490; margin-bottom: 8px; border-bottom: 1px solid #a5f3fc; padding-bottom: 4px;">
-        🔵 Télétravail ({len(teletravail)})
-      </div>
-      {render_list(teletravail)}
+    <div class="col-card col-teletravail">
+      <div id="head-teletravail" class="col-title">🔵 Télétravail</div>
+      <ul id="list-teletravail" class="agent-list"></ul>
     </div>
-{col_act_abs}
-    <div style="background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 14px; font-weight: 700; color: #6b21a8; margin-bottom: 8px; border-bottom: 1px solid #e9d5ff; padding-bottom: 4px;">
-        🟣 Congés et repos ({len(conges_repos)})
-      </div>
-      {render_list(conges_repos)}
+    <div id="card-abs-activite" class="col-card col-abs-activite" style="display:none;">
+      <div id="head-abs-activite" class="col-title">🟠 Activités (comptées absentes)</div>
+      <ul id="list-abs-activite" class="agent-list"></ul>
+    </div>
+    <div class="col-card col-conges">
+      <div id="head-conges" class="col-title">🟣 Congés et repos</div>
+      <ul id="list-conges" class="agent-list"></ul>
     </div>
   </div>
-</div>\"\"\""""
+</div>
+""" )
 
+s_open = "<script>"
+s_close = "</script>"
+js_code = f"""
+var daysData = {json_data_str};
+var allDates = {dates_json_str};
+var hasActAbsConfig = {has_act_abs_json};
+var curDate = "{default_date}";
+
+function renderDay(isoStr) {{
+  var d = daysData[isoStr];
+  if (!d) return;
+  curDate = isoStr;
+
+  var picker = document.getElementById("date-picker");
+  if (picker && picker.value !== isoStr) picker.value = isoStr;
+
+  var titleEl = document.getElementById("date-title");
+  if (titleEl) {{
+    titleEl.textContent = "📅 " + d.label + " ";
+    if (d.op) {{
+      var badge = document.createElement("span");
+      badge.className = "badge-op";
+      badge.textContent = d.op;
+      titleEl.appendChild(badge);
+    }}
+  }}
+
+  var extraEl = document.getElementById("extra-badges");
+  if (extraEl) {{
+    extraEl.innerHTML = "";
+    if (d.is_ferie) {{
+      var bf = document.createElement("span");
+      bf.className = "badge-ferie";
+      bf.textContent = "🎉 Jour férié";
+      extraEl.appendChild(bf);
+    }}
+    if (d.is_we) {{
+      var bw = document.createElement("span");
+      bw.className = "badge-we";
+      bw.textContent = "🏖️ Week-end";
+      extraEl.appendChild(bw);
+    }}
+  }}
+
+  var absActList = Array.isArray(d.absents_activite) ? d.absents_activite : [];
+  var showActAbs = hasActAbsConfig || absActList.length !== 0;
+
+  var kpiEl = document.getElementById("kpi-container");
+  if (kpiEl) {{
+    kpiEl.innerHTML = "";
+    var kp = document.createElement("div");
+    kp.className = "kpi-badge kpi-presents";
+    kp.textContent = "🟢 Présents : " + d.presents.length;
+    kpiEl.appendChild(kp);
+
+    var kt = document.createElement("div");
+    kt.className = "kpi-badge kpi-teletravail";
+    kt.textContent = "🔵 Télétravail : " + d.teletravail.length;
+    kpiEl.appendChild(kt);
+
+    if (showActAbs) {{
+      var ka = document.createElement("div");
+      ka.className = "kpi-badge kpi-abs-activite";
+      ka.textContent = "🟠 Activités absentes : " + absActList.length;
+      kpiEl.appendChild(ka);
+    }}
+
+    var kc = document.createElement("div");
+    kc.className = "kpi-badge kpi-conges";
+    kc.textContent = "🟣 Congés : " + d.conges_repos.length;
+    kpiEl.appendChild(kc);
+  }}
+
+  var gridEl = document.getElementById("columns-grid");
+  var cardActAbs = document.getElementById("card-abs-activite");
+  if (gridEl) {{
+    gridEl.classList.toggle("columns-grid-4", showActAbs);
+  }}
+  if (cardActAbs) {{
+    cardActAbs.style.display = showActAbs ? "" : "none";
+  }}
+
+  function renderUl(listId, headId, baseTitle, items) {{
+    var headEl = document.getElementById(headId);
+    if (headEl) headEl.textContent = baseTitle + " (" + items.length + ")";
+    var ulEl = document.getElementById(listId);
+    if (!ulEl) return;
+    ulEl.innerHTML = "";
+    if (items.length === 0) {{
+      var liEmpty = document.createElement("li");
+      liEmpty.className = "empty-msg";
+      liEmpty.textContent = "Aucun agent";
+      ulEl.appendChild(liEmpty);
+      return;
+    }}
+    for (var i = 0; i !== items.length; i++) {{
+      var text = items[i][0];
+      var comm = items[i][1];
+      var li = document.createElement("li");
+      li.className = comm ? "agent-item agent-item-with-comm" : "agent-item";
+      if (comm) li.title = comm;
+
+      var span = document.createElement("span");
+      span.textContent = text;
+      li.appendChild(span);
+
+      if (comm) {{
+        var dot = document.createElement("span");
+        dot.className = "comm-dot";
+        dot.title = comm;
+        dot.textContent = "💬";
+        li.appendChild(dot);
+      }}
+      ulEl.appendChild(li);
+    }}
+  }}
+
+  renderUl("list-presents", "head-presents", "🟢 Présents en service", d.presents);
+  renderUl("list-teletravail", "head-teletravail", "🔵 Télétravail", d.teletravail);
+  if (showActAbs) {{
+    renderUl("list-abs-activite", "head-abs-activite", "🟠 Activités (comptées absentes)", absActList);
+  }}
+  renderUl("list-conges", "head-conges", "🟣 Congés et repos", d.conges_repos);
+}}
+
+function changeDayByOffset(offset) {{
+  var idx = allDates.indexOf(curDate);
+  if (idx === -1) idx = 0;
+  var nextIdx = idx + offset;
+  if (nextIdx >= 0 && allDates.length > nextIdx) {{
+    renderDay(allDates[nextIdx]);
+  }}
+}}
+
+function attachListeners() {{
+  var btnPrevWeek = document.getElementById("btn-prev-week");
+  if (btnPrevWeek) btnPrevWeek.onclick = function() {{ changeDayByOffset(-7); }};
+
+  var btnPrev = document.getElementById("btn-prev");
+  if (btnPrev) btnPrev.onclick = function() {{ changeDayByOffset(-1); }};
+
+  var btnNext = document.getElementById("btn-next");
+  if (btnNext) btnNext.onclick = function() {{ changeDayByOffset(1); }};
+
+  var btnNextWeek = document.getElementById("btn-next-week");
+  if (btnNextWeek) btnNextWeek.onclick = function() {{ changeDayByOffset(7); }};
+
+  var btnToday = document.getElementById("btn-today");
+  if (btnToday) btnToday.onclick = function() {{
+    var todayObj = new Date();
+    var y = todayObj.getFullYear();
+    var m = String(todayObj.getMonth() + 1).padStart(2, "0");
+    var d = String(todayObj.getDate()).padStart(2, "0");
+    var todayIso = y + "-" + m + "-" + d;
+    if (daysData[todayIso]) {{
+      renderDay(todayIso);
+    }} else {{
+      renderDay("{default_date}");
+    }}
+  }};
+
+  var picker = document.getElementById("date-picker");
+  if (picker) {{
+    var handler = function(e) {{
+      var val = (e && e.target) ? e.target.value : picker.value;
+      if (daysData[val]) {{
+        renderDay(val);
+      }}
+    }};
+    picker.onchange = handler;
+    picker.oninput = handler;
+  }}
+}}
+
+attachListeners();
+renderDay(curDate);
+"""
+
+html.append(f"{s_open}{js_code}{s_close}")
+html.append("</body></html>")
+
+return "".join(html)
+'''
 
 FORMULE_REFERENTIEL_UI_JSON = '''import json
 

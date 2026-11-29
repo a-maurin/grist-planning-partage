@@ -25,6 +25,7 @@ from config import (
     TABLE_PLANNING,
     TABLE_SYNTHESE,
     get_grist_credentials,
+    verifier_reponse_grist,
 )
 from creer_planning_partage import date_to_ts
 
@@ -76,18 +77,19 @@ CHAMPS_REGLE = ("resource", "permissionsText", "aclFormula", "rulePos", "userAtt
 
 def _lire_table(api_url, headers, doc_id, table_id):
     r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, f"lecture {table_id}")
     return r.json().get("records", [])
 
 
 def _supprimer_lignes(api_url, headers, doc_id, table_id, ids):
     if ids:
-        requests.post(
+        r_del = requests.post(
             f"{api_url}/docs/{doc_id}/tables/{table_id}/data/delete",
             headers=headers,
             json=ids,
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_del, f"suppression {table_id}")
 
 
 def sauvegarder_regles(api_url, headers, doc_id=DOC_ID, dossier=DOSSIER_SAUVEGARDES):
@@ -105,11 +107,22 @@ def sauvegarder_regles(api_url, headers, doc_id=DOC_ID, dossier=DOSSIER_SAUVEGAR
 
 
 def purger_anciennes_regles(api_url, headers, doc_id=DOC_ID):
-    """Supprime les règles et ressources ACL précédentes (hors ligne système id=1)."""
-    rule_ids = [r["id"] for r in _lire_table(api_url, headers, doc_id, "_grist_ACLRules") if r["id"] > 1]
+    """Supprime les règles et ressources ACL précédentes sans casser les références de la règle système id=1."""
+    regles = _lire_table(api_url, headers, doc_id, "_grist_ACLRules")
+    rule_ids = [r["id"] for r in regles if r["id"] > 1]
     _supprimer_lignes(api_url, headers, doc_id, "_grist_ACLRules", rule_ids)
 
-    res_ids = [r["id"] for r in _lire_table(api_url, headers, doc_id, "_grist_ACLResources") if r["id"] > 1]
+    regles_restantes = _lire_table(api_url, headers, doc_id, "_grist_ACLRules")
+    res_protegees = {1} | {
+        r["fields"].get("resource")
+        for r in regles_restantes
+        if r["fields"].get("resource")
+    }
+    res_ids = [
+        r["id"]
+        for r in _lire_table(api_url, headers, doc_id, "_grist_ACLResources")
+        if r["id"] not in res_protegees
+    ]
     _supprimer_lignes(api_url, headers, doc_id, "_grist_ACLResources", res_ids)
 
 
@@ -120,30 +133,50 @@ def restaurer_regles(api_url, headers, chemin, doc_id=DOC_ID):
 
     purger_anciennes_regles(api_url, headers, doc_id=doc_id)
 
-    anciennes_res = [r for r in sauvegarde.get("_grist_ACLResources", []) if r["id"] > 1]
+    existantes_res = _lire_table(api_url, headers, doc_id, "_grist_ACLResources")
+    exist_map = {
+        (r["fields"].get("tableId", ""), r["fields"].get("colIds", "")): r["id"]
+        for r in existantes_res
+    }
     mapping_res = {1: 1}
-    if anciennes_res:
+    a_creer_res = []
+    for r in sauvegarde.get("_grist_ACLResources", []):
+        if r["id"] == 1:
+            continue
+        cle = (r["fields"].get("tableId", ""), r["fields"].get("colIds", ""))
+        if cle in exist_map:
+            mapping_res[r["id"]] = exist_map[cle]
+        else:
+            a_creer_res.append(r)
+
+    if a_creer_res:
         r_res = requests.post(
             f"{api_url}/docs/{doc_id}/tables/_grist_ACLResources/records",
             headers=headers,
-            json={"records": [{"fields": {k: r["fields"].get(k, "") for k in CHAMPS_RESSOURCE}} for r in anciennes_res]},
+            json={"records": [{"fields": {k: r["fields"].get(k, "") for k in CHAMPS_RESSOURCE}} for r in a_creer_res]},
             timeout=REQUEST_TIMEOUT,
         )
-        r_res.raise_for_status()
-        for ancien, nouveau in zip(anciennes_res, r_res.json().get("records", [])):
+        verifier_reponse_grist(r_res, "restauration _grist_ACLResources")
+        for ancien, nouveau in zip(a_creer_res, r_res.json().get("records", [])):
             mapping_res[ancien["id"]] = nouveau["id"]
 
     regles_a_injecter = []
     for rec in sauvegarde.get("_grist_ACLRules", []):
         if rec["id"] == 1:
-            uattr = rec["fields"].get("userAttributes")
-            if uattr:
-                requests.patch(
+            champs_sys = {}
+            if rec["fields"].get("userAttributes") is not None:
+                champs_sys["userAttributes"] = rec["fields"]["userAttributes"]
+            res_sys = mapping_res.get(rec["fields"].get("resource"))
+            if res_sys:
+                champs_sys["resource"] = res_sys
+            if champs_sys:
+                r_uattr = requests.patch(
                     f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
                     headers=headers,
-                    json={"records": [{"id": 1, "fields": {"userAttributes": uattr}}]},
+                    json={"records": [{"id": 1, "fields": champs_sys}]},
                     timeout=REQUEST_TIMEOUT,
-                ).raise_for_status()
+                )
+                verifier_reponse_grist(r_uattr, "restauration règle système id=1")
             continue
         res_cible = mapping_res.get(rec["fields"].get("resource"))
         if not res_cible:
@@ -153,12 +186,13 @@ def restaurer_regles(api_url, headers, chemin, doc_id=DOC_ID):
         regles_a_injecter.append({"fields": champs})
 
     if regles_a_injecter:
-        requests.post(
+        r_rules = requests.post(
             f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
             headers=headers,
             json={"records": regles_a_injecter},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_rules, "restauration _grist_ACLRules")
     print(f"Restauration ACL terminée depuis {chemin} ({len(regles_a_injecter)} règles).")
 
 
@@ -260,30 +294,33 @@ def configurer_droits_planning(api_url=None, headers=None, doc_id=DOC_ID, annee=
         res_map = {(rec["fields"].get("tableId", ""), rec["fields"].get("colIds", "")): rec["id"] for rec in existantes}
         a_creer = [r for r in RESSOURCES_ACL if (r["tableId"], r["colIds"]) not in res_map]
         if a_creer:
-            requests.post(
+            r_res = requests.post(
                 f"{api_url}/docs/{doc_id}/tables/_grist_ACLResources/records",
                 headers=headers,
                 json={"records": [{"fields": r} for r in a_creer]},
                 timeout=REQUEST_TIMEOUT,
-            ).raise_for_status()
+            )
+            verifier_reponse_grist(r_res, "création _grist_ACLResources")
             existantes = _lire_table(api_url, headers, doc_id, "_grist_ACLResources")
             res_map = {(rec["fields"].get("tableId", ""), rec["fields"].get("colIds", "")): rec["id"] for rec in existantes}
 
         # Configuration de l'attribut utilisateur user.Agent sur la règle système id=1
-        requests.patch(
+        r_uattr = requests.patch(
             f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
             headers=headers,
             json={"records": [{"id": 1, "fields": {"resource": res_map[("*", "*")], "rulePos": 0.1, "userAttributes": USER_ATTR_AGENT}}]},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_uattr, "maj userAttributes _grist_ACLRules")
 
         regles = construire_regles_acl(res_map, annee=annee)
-        requests.post(
+        r_rules = requests.post(
             f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
             headers=headers,
             json={"records": [{"fields": reg} for reg in regles]},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_rules, "création _grist_ACLRules")
         print(f"Règles ACL appliquées avec succès ({len(regles)} règles, sauvegarde : {chemin_sauvegarde}).")
         return {"sauvegarde": chemin_sauvegarde, "nb_regles": len(regles)}
     except Exception:

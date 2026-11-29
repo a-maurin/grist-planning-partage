@@ -12,7 +12,7 @@ sont présents, avec repli neutre minimal pour garantir le découplage et les te
 import json
 import requests
 
-from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials
+from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials, verifier_reponse_grist
 
 REQUEST_TIMEOUT = 20
 
@@ -25,6 +25,23 @@ VUE_MON_ESPACE = "👤 Mon espace"
 VUE_DECLARER = "📝 Déclarer une activité ou un congé"
 VUE_RYTHME = "⏱️ Mon rythme de travail"
 VUE_AIDE = "❓ Aide et légende"
+
+# Pages créées automatiquement par Grist à la création des tables brutes, à retirer du menu latéral
+TABLES_BRUTES_A_MASQUER = frozenset({
+    "Table1",
+    "Acces_Gestionnaires",
+    "Planning",
+    "Synthese",
+    "Agents",
+    "Demandes_Periodes",
+    "Referentiel_Codes",
+    "Types_Evenements",
+    "Evenements_Collectifs",
+    "Parametres",
+    "Jours_Feries",
+    "Vacances_Scolaires",
+    "Planning_HTML",
+})
 
 
 def construire_options_renderhtml(col_ref, access="read table"):
@@ -67,7 +84,7 @@ def _resoudre_contenu_widget(module_path, attr_name, fallback_callable):
 
 def _lire_table(api_url, headers, doc_id, table_id):
     r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, f"lecture {table_id}")
     return r.json().get("records", [])
 
 
@@ -100,27 +117,72 @@ def assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos, indentation
             json={"records": [{"fields": {"name": nom_vue, "type": "empty", "layoutSpec": ""}}]},
             timeout=REQUEST_TIMEOUT,
         )
-        r_v.raise_for_status()
+        verifier_reponse_grist(r_v, f"création vue {nom_vue}")
         view_id = r_v.json()["records"][0]["id"]
 
     pages = _lire_table(api_url, headers, doc_id, "_grist_Pages")
     page_rec = next((p for p in pages if p["fields"].get("viewRef") == view_id), None)
     if page_rec:
-        requests.patch(
+        r_p = requests.patch(
             f"{api_url}/docs/{doc_id}/tables/_grist_Pages/records",
             headers=headers,
             json={"records": [{"id": page_rec["id"], "fields": {"pagePos": page_pos, "indentation": indentation}}]},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_p, f"maj page {nom_vue}")
     else:
-        requests.post(
+        r_p = requests.post(
             f"{api_url}/docs/{doc_id}/tables/_grist_Pages/records",
             headers=headers,
             json={"records": [{"fields": {"viewRef": view_id, "pagePos": page_pos, "indentation": indentation}}]},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_p, f"création page {nom_vue}")
 
     return view_id
+
+
+def nettoyer_pages_tables_brutes(api_url, headers, doc_id):
+    """Retire de _grist_Pages les pages par défaut des tables brutes sans supprimer les tables."""
+    views = _lire_table(api_url, headers, doc_id, "_grist_Views")
+    view_name_by_id = {v["id"]: v["fields"].get("name", "") for v in views}
+    pages = _lire_table(api_url, headers, doc_id, "_grist_Pages")
+    ids_a_supprimer = [
+        p["id"] for p in pages
+        if view_name_by_id.get(p["fields"].get("viewRef")) in TABLES_BRUTES_A_MASQUER
+    ]
+    if not ids_a_supprimer:
+        return []
+    # Grist interdit de vider entièrement _grist_Pages : conserver au moins une page
+    if len(ids_a_supprimer) >= len(pages):
+        return []
+    r_del = requests.post(
+        f"{api_url}/docs/{doc_id}/tables/_grist_Pages/data/delete",
+        headers=headers,
+        json=ids_a_supprimer,
+        timeout=REQUEST_TIMEOUT,
+    )
+    verifier_reponse_grist(r_del, "suppression pages tables brutes _grist_Pages")
+    return ids_a_supprimer
+
+
+def realigner_pages(api_url, headers, doc_id, ordre_pages):
+    """Réapplique proprement pagePos et indentation pour une liste de (view_id, page_pos, indentation)."""
+    pages = _lire_table(api_url, headers, doc_id, "_grist_Pages")
+    page_id_by_view = {p["fields"].get("viewRef"): p["id"] for p in pages}
+    updates = []
+    for view_id, page_pos, indentation in ordre_pages:
+        pid = page_id_by_view.get(view_id)
+        if pid is not None:
+            updates.append({"id": pid, "fields": {"pagePos": page_pos, "indentation": indentation}})
+    if updates:
+        r_upd = requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Pages/records",
+            headers=headers,
+            json={"records": updates},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_upd, "réalignement _grist_Pages")
 
 
 def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, titre, options="", description=""):
@@ -147,12 +209,13 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
 
     if sec:
         sec_id = sec["id"]
-        requests.patch(
+        r_u = requests.patch(
             f"{api_url}/docs/{doc_id}/tables/_grist_Views_section/records",
             headers=headers,
             json={"records": [{"id": sec_id, "fields": fields}]},
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_u, f"maj section {titre}")
         return sec_id
 
     r_s = requests.post(
@@ -175,18 +238,19 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
         }}]},
         timeout=REQUEST_TIMEOUT,
     )
-    r_s.raise_for_status()
+    verifier_reponse_grist(r_s, f"création section {titre}")
     return r_s.json()["records"][0]["id"]
 
 
 def appliquer_layout_vue(api_url, headers, doc_id, view_id, layout_dict):
     """Met à jour la disposition (layoutSpec) d'une vue Grist."""
-    requests.patch(
+    r_l = requests.patch(
         f"{api_url}/docs/{doc_id}/tables/_grist_Views/records",
         headers=headers,
         json={"records": [{"id": view_id, "fields": {"layoutSpec": json.dumps(layout_dict)}}]},
         timeout=REQUEST_TIMEOUT,
-    ).raise_for_status()
+    )
+    verifier_reponse_grist(r_l, f"layout vue {view_id}")
 
 
 def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
@@ -213,7 +277,7 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         lambda: 'return "<div>Semainier individuel</div>"',
     )
 
-    requests.post(
+    r_apply = requests.post(
         f"{api_url}/docs/{doc_id}/apply",
         headers=headers,
         json=[
@@ -223,7 +287,8 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
             ["ModifyColumn", "Agents", "Semainier_HTML", {"isFormula": True, "formula": formule_semainier}],
         ],
         timeout=REQUEST_TIMEOUT,
-    ).raise_for_status()
+    )
+    verifier_reponse_grist(r_apply, "apply configurer_vues_agents")
 
     tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
     t_plan_html = tables_ref["Planning_HTML"]
@@ -310,6 +375,17 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
     )
     appliquer_layout_vue(api_url, headers, doc_id, v_aide, {"children": [{"size": 100, "leaf": s_aide}], "collapsed": []})
     resultats[VUE_AIDE] = {"view_id": v_aide, "section_ids": [s_aide]}
+
+    # Retirer les pages par défaut des tables brutes et réaligner l'ordre/indentation des 6 pages agents
+    nettoyer_pages_tables_brutes(api_url, headers, doc_id)
+    realigner_pages(api_url, headers, doc_id, [
+        (v_sit, 1.0, 0),
+        (v_plan, 2.0, 0),
+        (v_esp, 3.0, 0),
+        (v_decl, 3.1, 1),
+        (v_ryth, 3.2, 1),
+        (v_aide, 4.0, 0),
+    ])
 
     print(f"Vues agents déployées avec succès ({len(resultats)} pages).")
     return resultats

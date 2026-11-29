@@ -124,6 +124,14 @@ python -m pip install --user -r requirements.txt
 
 Sous Windows, si `python` n'est pas reconnu, utilisez `py -m pip install --user -r requirements.txt`. Sous macOS ou Linux, utilisez `python3 -m pip install --user -r requirements.txt`.
 
+Sur Debian ou Ubuntu récents (Python 3.12+, erreur `externally-managed-environment`), créez et activez un environnement virtuel isolé avant l'installation :
+
+```bash
+python3 -m venv ~/.venvs/grist-planning
+source ~/.venvs/grist-planning/bin/activate
+python -m pip install -r requirements.txt
+```
+
 Lancez ensuite le script de déploiement :
 
 ```bash
@@ -141,6 +149,7 @@ Actualisez l'onglet de votre document dans Grist : les dix-sept pages apparaisse
 ### En cas de blocage fréquent
 
 - **La commande `python` n'est pas reconnue** : fermez puis rouvrez la fenêtre `cmd` après l'installation de Python, essayez `py` à la place de `python` sous Windows, ou relancez l'installeur Python en vérifiant que `Add python.exe to PATH` est bien coché.
+- **Erreur `externally-managed-environment` sous Linux (Debian/Ubuntu récents)** : utilisez un environnement virtuel isolé avec `python3 -m venv ~/.venvs/grist-planning` puis `source ~/.venvs/grist-planning/bin/activate`, avant de lancer `python -m pip install -r requirements.txt` et `python deployer_planning.py`.
 - **Le script ne lit pas vos paramètres** : vérifiez que le fichier s'appelle bien `config_local.py` (et non `config_local.py.txt`) en affichant les extensions de fichiers dans l'Explorateur Windows, et qu'il se trouve dans le même dossier que `deployer_planning.py`.
 - **Erreur `SyntaxError` au lancement** : une erreur de ponctuation s'est glissée dans `config_local.py` (guillemet `"` oublié, virgule `,` manquante en fin de ligne, crochet `[ ]` ou accolade `{ }` supprimé). Comparez la ligne indiquée par le message d'erreur avec [config_local.example.py](config_local.example.py).
 - **Erreur `401`, `403` ou accès refusé** : vérifiez que `GRIST_API_URL` se termine bien par `/api`, que `GRIST_API_KEY` a été copiée en entier sans espace avant ou après, et que votre compte Grist possède bien le rôle `Propriétaire` sur le document cible.

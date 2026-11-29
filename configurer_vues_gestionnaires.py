@@ -10,7 +10,7 @@ Les widgets gestionnaires (Lot 3) se branchent automatiquement sans modification
 
 import requests
 
-from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials
+from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials, verifier_reponse_grist
 from configurer_vues_agents import (
     REQUEST_TIMEOUT,
     _resoudre_contenu_widget,
@@ -19,6 +19,8 @@ from configurer_vues_agents import (
     assurer_vue_et_page,
     construire_options_custom_builder,
     construire_options_renderhtml,
+    nettoyer_pages_tables_brutes,
+    realigner_pages,
     resoudre_tables_et_colonnes,
 )
 
@@ -57,7 +59,7 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         lambda: f'return "<div>Tableau de bord gestionnaires — {SERVICE_NOM}</div>"',
     )
 
-    requests.post(
+    r_apply = requests.post(
         f"{api_url}/docs/{doc_id}/apply",
         headers=headers,
         json=[
@@ -65,7 +67,8 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
             ["ModifyColumn", "Acces_Gestionnaires", "Accueil_Gestionnaires_HTML", {"isFormula": True, "formula": formule_accueil_ges}],
         ],
         timeout=REQUEST_TIMEOUT,
-    ).raise_for_status()
+    )
+    verifier_reponse_grist(r_apply, "apply configurer_vues_gestionnaires")
 
     tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
     t_ges = tables_ref["Acces_Gestionnaires"]
@@ -171,6 +174,22 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         sid = assurer_section(api_url, headers, doc_id, vid, table_ref, "record", nom_vue)
         appliquer_layout_vue(api_url, headers, doc_id, vid, {"children": [{"size": 100, "leaf": sid}], "collapsed": []})
         resultats[nom_vue] = {"view_id": vid, "section_ids": [sid]}
+
+    # Retirer les éventuelles pages de tables brutes et réaligner l'ordre/indentation des 11 pages gestionnaires
+    nettoyer_pages_tables_brutes(api_url, headers, doc_id)
+    realigner_pages(api_url, headers, doc_id, [
+        (resultats[VUE_ESPACE_GESTIONNAIRES]["view_id"], 5.0, 0),
+        (resultats[VUE_ARBITRAGE]["view_id"], 5.1, 1),
+        (resultats[VUE_HISTORIQUE]["view_id"], 5.2, 1),
+        (resultats[VUE_SAISIE_TIERS]["view_id"], 5.3, 1),
+        (resultats[VUE_EVENEMENTS]["view_id"], 5.4, 1),
+        (resultats[VUE_GESTION_AGENTS]["view_id"], 5.5, 1),
+        (resultats[VUE_SYNTHESE]["view_id"], 5.6, 1),
+        (resultats[VUE_PARAMETRES]["view_id"], 5.7, 1),
+        (resultats[VUE_LEGENDE_CODES]["view_id"], 5.8, 1),
+        (resultats[VUE_JOURS_FERIES]["view_id"], 5.9, 1),
+        (resultats[VUE_VACANCES]["view_id"], 6.0, 1),
+    ])
 
     print(f"Vues gestionnaires déployées avec succès ({len(resultats)} pages).")
     return resultats

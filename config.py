@@ -119,7 +119,28 @@ if os.environ.get("PLANNING_ANNEE"):
     if annee_env.isdigit():
         _valeurs["PLANNING_ANNEE"] = int(annee_env)
 
-GRIST_API_URL = (_valeurs["GRIST_API_URL"] or "").rstrip("/")
+def normaliser_grist_api_url(url):
+    """Normalise l'URL de l'API Grist en retirant les '/' finaux et en ajoutant '/api' si absent."""
+    cleaned = str(url or "").strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if not cleaned.endswith("/api"):
+        cleaned = f"{cleaned}/api"
+    return cleaned
+
+
+def verifier_reponse_grist(resp, contexte=""):
+    """Affiche le corps renvoyé par l'API Grist en cas d'erreur HTTP avant de lever."""
+    status = getattr(resp, "status_code", None)
+    if isinstance(status, int) and status >= 400:
+        corps = (getattr(resp, "text", "") or "").strip()
+        prefixe = f"Erreur API Grist ({contexte}) " if contexte else "Erreur API Grist "
+        print(f"{prefixe}[HTTP {status}] : {corps}")
+    resp.raise_for_status()
+    return resp
+
+
+GRIST_API_URL = normaliser_grist_api_url(_valeurs["GRIST_API_URL"])
 GRIST_API_KEY = _valeurs["GRIST_API_KEY"] or ""
 ORG_ID = _valeurs["ORG_ID"]
 WORKSPACE_NAME = _valeurs["WORKSPACE_NAME"]
@@ -151,7 +172,7 @@ APPDATA_DIR_NAME = f"Grist_Planning_{SERVICE_SLUG}"
 
 def get_grist_credentials():
     """Retourne le couple (api_url, api_key) depuis l'environnement, .env ou config_local.py."""
-    api_url = (os.environ.get("GRIST_API_URL") or GRIST_API_URL).rstrip("/")
+    api_url = normaliser_grist_api_url(os.environ.get("GRIST_API_URL") or GRIST_API_URL)
     api_key = os.environ.get("GRIST_API_KEY") or GRIST_API_KEY
     if api_url and api_key:
         return api_url, api_key
@@ -168,7 +189,7 @@ def get_grist_credentials():
                     cfg = json.load(fichier)
                 env = cfg.get("mcpServers", {}).get("grist", {}).get("env", {})
                 if env.get("GRIST_API_URL") and env.get("GRIST_API_KEY"):
-                    return env["GRIST_API_URL"].rstrip("/"), env["GRIST_API_KEY"]
+                    return normaliser_grist_api_url(env["GRIST_API_URL"]), env["GRIST_API_KEY"]
             except Exception:
                 pass
 

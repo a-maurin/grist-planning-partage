@@ -36,6 +36,7 @@ from config import (
     ZONE_VACANCES,
     cle_seuil_site,
     get_grist_credentials,
+    verifier_reponse_grist,
 )
 
 REQUEST_TIMEOUT = 20
@@ -294,7 +295,7 @@ def _est_doc_id_configure(doc_id):
 def obtenir_ou_creer_espace(api_url, headers, org_id=ORG_ID, workspace_name=WORKSPACE_NAME):
     """Recherche l'espace de travail configuré dans l'organisation ou le crée s'il n'existe pas."""
     r = requests.get(f"{api_url}/orgs/{org_id}/workspaces", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, "liste espaces")
     for ws in r.json():
         if ws.get("name") == workspace_name:
             print(f"Espace de travail existant trouvé : {ws['name']} (id {ws['id']})")
@@ -306,7 +307,7 @@ def obtenir_ou_creer_espace(api_url, headers, org_id=ORG_ID, workspace_name=WORK
         json={"name": workspace_name},
         timeout=REQUEST_TIMEOUT,
     )
-    r_create.raise_for_status()
+    verifier_reponse_grist(r_create, "création espace")
     ws_id = r_create.json()
     print(f"Espace de travail créé : {workspace_name} (id {ws_id})")
     return ws_id
@@ -327,7 +328,7 @@ def obtenir_ou_creer_document(
 
     ws_id = obtenir_ou_creer_espace(api_url, headers, org_id=org_id, workspace_name=workspace_name)
     r = requests.get(f"{api_url}/workspaces/{ws_id}", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, "lecture espace")
     for doc in r.json().get("docs", []):
         if doc.get("name") == doc_name:
             print(f"Document existant trouvé : {doc['name']} (id {doc['id']})")
@@ -339,7 +340,7 @@ def obtenir_ou_creer_document(
         json={"name": doc_name},
         timeout=REQUEST_TIMEOUT,
     )
-    r_doc.raise_for_status()
+    verifier_reponse_grist(r_doc, "création document")
     nouveau_doc_id = r_doc.json()
     print(f"Document créé : {doc_name} (id {nouveau_doc_id})")
     return nouveau_doc_id
@@ -539,10 +540,15 @@ def _definitions_tables_initiales():
 def creer_tables_si_absentes(api_url, headers, doc_id):
     """Crée les tables métier manquantes et retourne la liste finale des tables existantes."""
     r_tbls = requests.get(f"{api_url}/docs/{doc_id}/tables", headers=headers, timeout=REQUEST_TIMEOUT)
-    r_tbls.raise_for_status()
+    verifier_reponse_grist(r_tbls, "liste tables")
     existantes = {t["id"] for t in r_tbls.json().get("tables", [])}
 
     a_creer = [spec for spec in _definitions_tables_initiales() if spec["id"] not in existantes]
+    for spec in a_creer:
+        for col in spec.get("columns", []):
+            fields = col.setdefault("fields", {})
+            if "label" in fields:
+                fields.setdefault("untieColIdFromLabel", True)
     if a_creer:
         r_post = requests.post(
             f"{api_url}/docs/{doc_id}/tables",
@@ -550,7 +556,7 @@ def creer_tables_si_absentes(api_url, headers, doc_id):
             json={"tables": a_creer},
             timeout=REQUEST_TIMEOUT,
         )
-        r_post.raise_for_status()
+        verifier_reponse_grist(r_post, "création tables")
         print(f"{len(a_creer)} table(s) métier créée(s) : {[t['id'] for t in a_creer]}")
         existantes.update(t["id"] for t in a_creer)
     else:
@@ -561,7 +567,7 @@ def creer_tables_si_absentes(api_url, headers, doc_id):
 def supprimer_table1_si_presente(api_url, headers, doc_id):
     """Supprime la table vierge Table1 uniquement si les 12 tables métier existent bien."""
     r_tbls = requests.get(f"{api_url}/docs/{doc_id}/tables", headers=headers, timeout=REQUEST_TIMEOUT)
-    r_tbls.raise_for_status()
+    verifier_reponse_grist(r_tbls, "vérification Table1")
     existantes = {t["id"] for t in r_tbls.json().get("tables", [])}
 
     manquantes = [t for t in TABLES_METIER if t not in existantes]
@@ -569,18 +575,19 @@ def supprimer_table1_si_presente(api_url, headers, doc_id):
         raise RuntimeError(f"Suppression de Table1 annulée : tables métier manquantes {manquantes}")
 
     if "Table1" in existantes:
-        requests.post(
+        r_del = requests.post(
             f"{api_url}/docs/{doc_id}/apply",
             headers=headers,
             json=[["RemoveTable", "Table1"]],
             timeout=REQUEST_TIMEOUT,
-        ).raise_for_status()
+        )
+        verifier_reponse_grist(r_del, "apply RemoveTable Table1")
         print("Table initiale 'Table1' supprimée après création des 12 tables métier.")
 
 
 def _lire_enregistrements(api_url, headers, doc_id, table_id):
     r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
-    r.raise_for_status()
+    verifier_reponse_grist(r, f"lecture {table_id}")
     return r.json().get("records", [])
 
 
@@ -593,7 +600,7 @@ def _ajouter_enregistrements(api_url, headers, doc_id, table_id, champs_list):
         json={"records": [{"fields": f} for f in champs_list]},
         timeout=REQUEST_TIMEOUT,
     )
-    r.raise_for_status()
+    verifier_reponse_grist(r, f"ajout {table_id}")
 
 
 def peupler_donnees_initiales(
