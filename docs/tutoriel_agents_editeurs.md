@@ -1,0 +1,35 @@
+# Mode d'emploi agents du planning partagé
+
+Le planning partagé sur Grist s'utilise directement depuis votre navigateur. Vos droits personnels ne vous affichent que les pages utiles au quotidien et protègent la confidentialité de vos commentaires et arrêts individuels vis-à-vis de vos collègues.
+
+## 1. Se connecter
+
+1. Ouvrez le lien du planning partagé transmis par votre service.
+2. Connectez-vous avec votre compte professionnel Grist (ou ProConnect selon votre instance).
+
+## 2. Les six pages de votre espace
+
+1. **📍 Situation du jour** : affiche en plein écran qui est présent en service (avec l'activité prévue), en télétravail, en activité comptée absente, en congé ou en repos pour la journée choisie, ainsi que les événements collectifs du jour.
+2. **📅 Planning partagé** : présente le calendrier collectif annuel des agents actifs avec filtres par implantation (si votre service est multi-sites), sélecteur de mois, ligne de filtres d'en-tête sur `Date`, `Effectif`, `Opérations / Réunions` et par agent, surbrillance des vacances scolaires et panneau de déclaration intégré.
+3. **👤 Mon espace** : réunit côte à côte votre semainier personnel à gauche et le bloc guidé « 📋 Mes saisies » à droite.
+4. **📝 Déclarer une activité ou un congé** : offre le même formulaire de déclaration en pleine page.
+5. **⏱️ Mon rythme de travail** : affiche votre rythme actuel à gauche et permet à droite de proposer un changement de rythme annuel et, si votre quotité est inférieure à 100 %, de cocher vos demi-journées fixes de temps partiel du lundi au vendredi.
+6. **❓ Aide et légende** : regroupe le mémo rapide et la signification de tous les codes utilisés sur le planning.
+
+## 3. Poser un congé, du télétravail ou une activité
+
+Dans le formulaire (sur « 📅 Planning partagé » ou « 📝 Déclarer une activité ou un congé »), votre nom est verrouillé automatiquement sur votre session.
+
+1. Indiquez la date de début dans l'année du planning et laissez la date de fin vide pour une journée ou demi-journée isolée. Sur plusieurs jours, les week-ends et jours fériés sont exclus automatiquement (ne cochez l'inclusion que pour un week-end ou férié travaillé).
+2. Choisissez le créneau (`Journée entière`, `Matin uniquement` ou `Après-midi uniquement`).
+3. Sélectionnez l'onglet « Congé ou télétravail » (motifs `CA`, `CA n-1`, `RT`, `FRAC`, `RH`, `JOP`, `RC`, `JTEL`, `ASA`, `AM`, `TP`) ou l'onglet « Activité ou mission » (missions de terrain, réunions, formations, appui technique, astreintes et travaux week-end). Les activités de service et `JTEL` sont validées d'office.
+4. En cas de période multi-jours sur un congé courant (`CA`, `CA n-1`, `RT`, `FRAC`, `RC`, `ASA`), vos JOP et vos demi-journées de temps partiel récurrent sont préservés automatiquement.
+5. Si vous saisissez une période qui chevauche une déclaration déjà enregistrée sur la même demi-journée, le formulaire propose soit de remplacer une saisie encore modifiable, soit de passer par « 📋 Mes saisies » pour demander l'annulation d'un congé déjà validé.
+
+## 4. Modifier, supprimer ou annuler une saisie dans « 📋 Mes saisies »
+
+À droite de la page « 👤 Mon espace », utilisez les pastilles (`Tout`, `Congés`, `Activités`, `En attente`, `Refusées`), le menu de tri et la barre de recherche pour retrouver une déclaration :
+
+1. Pour une activité, une demande encore « En attente » ou un congé posé en mode prévisionnel libre, cliquez sur **Modifier** ou sur **Supprimer** (avec confirmation en ligne).
+2. Pour un congé déjà validé par un gestionnaire, cliquez sur **Demander l'annulation** (ou sur **Retirer ma demande d'annulation** tant qu'elle n'a pas été arbitrée).
+3. Pour effacer ponctuellement un événement collectif, un JOP ou un créneau de temps partiel automatique sur une date précise, choisissez « Effacer une saisie — Revenir à présent » dans le formulaire de déclaration sur la date et le créneau concernés.

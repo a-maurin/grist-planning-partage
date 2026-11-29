@@ -1,0 +1,319 @@
+# SPDX-FileCopyrightText: 2026 Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# -*- coding: utf-8 -*-
+"""
+Déploiement idempotent des 6 pages de l'espace agents dans Grist (zéro ID numérique en dur).
+
+Toutes les tables, colonnes, vues, sections et entrées de menu sont résolues dynamiquement
+par leur nom. Les modules de widgets complets (Lot 3) sont chargés automatiquement lorsqu'ils
+sont présents, avec repli neutre minimal pour garantir le découplage et les tests hors ligne.
+"""
+
+import json
+import requests
+
+from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials
+
+REQUEST_TIMEOUT = 20
+
+RENDER_HTML_URL = "https://gristlabs.github.io/grist-widget/renderhtml/index.html?tags=script"
+CUSTOM_WIDGET_BUILDER_URL = "https://gristlabs.github.io/grist-widget/custom-widget-builder/index.html"
+
+VUE_SITUATION = "📍 Situation du jour"
+VUE_PLANNING = "📅 Planning partagé"
+VUE_MON_ESPACE = "👤 Mon espace"
+VUE_DECLARER = "📝 Déclarer une activité ou un congé"
+VUE_RYTHME = "⏱️ Mon rythme de travail"
+VUE_AIDE = "❓ Aide et légende"
+
+
+def construire_options_renderhtml(col_ref, access="read table"):
+    """Construit le JSON d'options pour une section RenderHTML branchée sur une colonne formule."""
+    return json.dumps({
+        "customView": json.dumps({
+            "mode": "url",
+            "url": RENDER_HTML_URL,
+            "access": access,
+            "columnsMapping": {"Html": col_ref},
+        })
+    })
+
+
+def construire_options_custom_builder(widget_spec, access="full"):
+    """Construit le JSON d'options pour une section custom-widget-builder (dict _html/_js ou str)."""
+    if isinstance(widget_spec, dict) and "_html" in widget_spec:
+        widget_opts = {"_html": widget_spec["_html"], "_js": widget_spec.get("_js", "")}
+    else:
+        widget_opts = {"_html": str(widget_spec), "_js": ""}
+    return json.dumps({
+        "customView": json.dumps({
+            "mode": "url",
+            "url": CUSTOM_WIDGET_BUILDER_URL,
+            "access": access,
+            "widgetOptions": widget_opts,
+        }, ensure_ascii=False)
+    }, ensure_ascii=False)
+
+
+def _resoudre_contenu_widget(module_path, attr_name, fallback_callable):
+    """Charge un générateur ou une formule depuis widgets/ si disponible, sinon utilise le repli."""
+    try:
+        mod = __import__(module_path, fromlist=[attr_name])
+        val = getattr(mod, attr_name)
+        return val() if callable(val) else val
+    except Exception:
+        return fallback_callable()
+
+
+def _lire_table(api_url, headers, doc_id, table_id):
+    r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    return r.json().get("records", [])
+
+
+def resoudre_tables_et_colonnes(api_url, headers, doc_id):
+    """Retourne les dictionnaires table_id -> tableRef et (table_id, col_id) -> colRef."""
+    tables_recs = _lire_table(api_url, headers, doc_id, "_grist_Tables")
+    cols_recs = _lire_table(api_url, headers, doc_id, "_grist_Tables_column")
+
+    tables_ref = {r["fields"].get("tableId"): r["id"] for r in tables_recs}
+    id_to_table = {tid: tname for tname, tid in tables_ref.items()}
+    cols_ref = {}
+    for rec in cols_recs:
+        tname = id_to_table.get(rec["fields"].get("parentId"))
+        col_id = rec["fields"].get("colId")
+        if tname and col_id:
+            cols_ref[(tname, col_id)] = rec["id"]
+    return tables_ref, cols_ref
+
+
+def assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos, indentation=0):
+    """Retrouve ou crée une vue par son nom et garantit son entrée de menu dans _grist_Pages."""
+    views = _lire_table(api_url, headers, doc_id, "_grist_Views")
+    view_rec = next((v for v in views if v["fields"].get("name") == nom_vue), None)
+    if view_rec:
+        view_id = view_rec["id"]
+    else:
+        r_v = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Views/records",
+            headers=headers,
+            json={"records": [{"fields": {"name": nom_vue, "type": "empty", "layoutSpec": ""}}]},
+            timeout=REQUEST_TIMEOUT,
+        )
+        r_v.raise_for_status()
+        view_id = r_v.json()["records"][0]["id"]
+
+    pages = _lire_table(api_url, headers, doc_id, "_grist_Pages")
+    page_rec = next((p for p in pages if p["fields"].get("viewRef") == view_id), None)
+    if page_rec:
+        requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Pages/records",
+            headers=headers,
+            json={"records": [{"id": page_rec["id"], "fields": {"pagePos": page_pos, "indentation": indentation}}]},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+    else:
+        requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Pages/records",
+            headers=headers,
+            json={"records": [{"fields": {"viewRef": view_id, "pagePos": page_pos, "indentation": indentation}}]},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+
+    return view_id
+
+
+def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, titre, options="", description=""):
+    """Retrouve ou crée une section sur une vue par (view_id, parentKey, title/tableRef)."""
+    sections = _lire_table(api_url, headers, doc_id, "_grist_Views_section")
+    sec = next(
+        (
+            s for s in sections
+            if s["fields"].get("parentId") == view_id
+            and s["fields"].get("parentKey") == parent_key
+            and (s["fields"].get("title") == titre or s["fields"].get("tableRef") == table_ref)
+        ),
+        None,
+    )
+    fields = {
+        "parentId": view_id,
+        "tableRef": table_ref,
+        "parentKey": parent_key,
+        "title": titre,
+        "options": options,
+    }
+    if description:
+        fields["description"] = description
+
+    if sec:
+        sec_id = sec["id"]
+        requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Views_section/records",
+            headers=headers,
+            json={"records": [{"id": sec_id, "fields": fields}]},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+        return sec_id
+
+    r_s = requests.post(
+        f"{api_url}/docs/{doc_id}/tables/_grist_Views_section/records",
+        headers=headers,
+        json={"records": [{"fields": {
+            **fields,
+            "defaultWidth": 100,
+            "borderWidth": 1,
+            "theme": "",
+            "chartType": "",
+            "layoutSpec": "",
+            "filterSpec": "",
+            "sortColRefs": "[]",
+            "linkSrcSectionRef": 0,
+            "linkSrcColRef": 0,
+            "linkTargetColRef": 0,
+            "embedId": "",
+            "shareOptions": "",
+        }}]},
+        timeout=REQUEST_TIMEOUT,
+    )
+    r_s.raise_for_status()
+    return r_s.json()["records"][0]["id"]
+
+
+def appliquer_layout_vue(api_url, headers, doc_id, view_id, layout_dict):
+    """Met à jour la disposition (layoutSpec) d'une vue Grist."""
+    requests.patch(
+        f"{api_url}/docs/{doc_id}/tables/_grist_Views/records",
+        headers=headers,
+        json={"records": [{"id": view_id, "fields": {"layoutSpec": json.dumps(layout_dict)}}]},
+        timeout=REQUEST_TIMEOUT,
+    ).raise_for_status()
+
+
+def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
+    """Déploie de manière idempotente les 6 pages de l'espace agents."""
+    if not api_url or not headers:
+        api_url, api_key = get_grist_credentials()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
+    # 1. Mise à jour des colonnes HTML de Planning_HTML et Agents
+    formule_planning = _resoudre_contenu_widget(
+        "widgets.formule_infobulles", "FORMULE_PLANNING_COLLECTIF",
+        lambda: f'return "<div>Planning partagé {SERVICE_NOM} {annee}</div>"',
+    )
+    formule_situation = _resoudre_contenu_widget(
+        "widgets.formule_infobulles", "FORMULE_SITUATION_JOUR_HTML",
+        lambda: f'return "<div>Situation du jour — {SERVICE_NOM}</div>"',
+    )
+    formule_aide = _resoudre_contenu_widget(
+        "widgets.formule_aide_legende", "FORMULE_AIDE_LEGENDE_HTML",
+        lambda: 'return "<div>Aide et légende</div>"',
+    )
+    formule_semainier = _resoudre_contenu_widget(
+        "widgets.formule_semainier", "FORMULE_SEMAINIER_HTML",
+        lambda: 'return "<div>Semainier individuel</div>"',
+    )
+
+    requests.post(
+        f"{api_url}/docs/{doc_id}/apply",
+        headers=headers,
+        json=[
+            ["ModifyColumn", "Planning_HTML", "Html", {"isFormula": True, "formula": formule_planning}],
+            ["ModifyColumn", "Planning_HTML", "Situation_du_jour_HTML_unifie_", {"isFormula": True, "formula": formule_situation}],
+            ["ModifyColumn", "Planning_HTML", "Aide_et_legende_HTML_", {"isFormula": True, "formula": formule_aide}],
+            ["ModifyColumn", "Agents", "Semainier_HTML", {"isFormula": True, "formula": formule_semainier}],
+        ],
+        timeout=REQUEST_TIMEOUT,
+    ).raise_for_status()
+
+    tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
+    t_plan_html = tables_ref["Planning_HTML"]
+    t_agents = tables_ref["Agents"]
+    t_demandes = tables_ref["Demandes_Periodes"]
+
+    # 2. Génération des widgets interactifs (ou replis minimaux avant Lot 3)
+    html_planning_interactif = _resoudre_contenu_widget(
+        "widgets.planning_interactif_html", "generer_widget_planning_interactif",
+        lambda: f"<!doctype html><html><body><h1>Planning partagé {annee}</h1></body></html>",
+    )
+    html_mes_saisies = _resoudre_contenu_widget(
+        "widgets.mes_saisies_html", "generer_widget_mes_saisies",
+        lambda: f"<!doctype html><html><body><h1>Mes saisies {annee}</h1></body></html>",
+    )
+    html_formulaire = _resoudre_contenu_widget(
+        "widgets.formulaire_html", "generer_widget_formulaire_demande",
+        lambda: "<!doctype html><html><body><h1>Déclarer une activité ou un congé</h1></body></html>",
+    )
+    html_rythme = _resoudre_contenu_widget(
+        "widgets.rythme_html", "generer_widget_rythme",
+        lambda: "<!doctype html><html><body><h1>Mon rythme de travail</h1></body></html>",
+    )
+
+    resultats = {}
+
+    # Page 1 : Situation du jour
+    v_sit = assurer_vue_et_page(api_url, headers, doc_id, VUE_SITUATION, page_pos=1.0, indentation=0)
+    s_sit = assurer_section(
+        api_url, headers, doc_id, v_sit, t_plan_html, "custom", VUE_SITUATION,
+        options=construire_options_renderhtml(cols_ref[("Planning_HTML", "Situation_du_jour_HTML_unifie_")]),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_sit, {"children": [{"size": 100, "leaf": s_sit}], "collapsed": []})
+    resultats[VUE_SITUATION] = {"view_id": v_sit, "section_ids": [s_sit]}
+
+    # Page 2 : Planning partagé (widget interactif pleine page)
+    v_plan = assurer_vue_et_page(api_url, headers, doc_id, VUE_PLANNING, page_pos=2.0, indentation=0)
+    s_plan = assurer_section(
+        api_url, headers, doc_id, v_plan, t_plan_html, "custom", VUE_PLANNING,
+        options=construire_options_custom_builder(html_planning_interactif, access="full"),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_plan, {"children": [{"size": 100, "leaf": s_plan}], "collapsed": []})
+    resultats[VUE_PLANNING] = {"view_id": v_plan, "section_ids": [s_plan]}
+
+    # Page 3 : Mon espace (semainier à gauche + Mes saisies à droite)
+    v_esp = assurer_vue_et_page(api_url, headers, doc_id, VUE_MON_ESPACE, page_pos=3.0, indentation=0)
+    s_sem = assurer_section(
+        api_url, headers, doc_id, v_esp, t_agents, "custom", "📅 Mon semainier interactif",
+        options=construire_options_renderhtml(cols_ref[("Agents", "Semainier_HTML")]),
+    )
+    s_saisies = assurer_section(
+        api_url, headers, doc_id, v_esp, t_demandes, "custom", f"📋 Mes saisies {annee}",
+        options=construire_options_custom_builder(html_mes_saisies, access="full"),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_esp, {
+        "children": [{"type": "hsplit", "children": [{"size": 52, "leaf": s_sem}, {"size": 48, "leaf": s_saisies}]}],
+        "collapsed": [],
+    })
+    resultats[VUE_MON_ESPACE] = {"view_id": v_esp, "section_ids": [s_sem, s_saisies]}
+
+    # Page 4 : Déclarer une activité ou un congé (sous Mon espace)
+    v_decl = assurer_vue_et_page(api_url, headers, doc_id, VUE_DECLARER, page_pos=3.1, indentation=1)
+    s_decl = assurer_section(
+        api_url, headers, doc_id, v_decl, t_demandes, "custom", "Déclarer une absence ou une mission",
+        options=construire_options_custom_builder(html_formulaire, access="full"),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_decl, {"children": [{"size": 100, "leaf": s_decl}], "collapsed": []})
+    resultats[VUE_DECLARER] = {"view_id": v_decl, "section_ids": [s_decl]}
+
+    # Page 5 : Mon rythme de travail (sous Mon espace)
+    v_ryth = assurer_vue_et_page(api_url, headers, doc_id, VUE_RYTHME, page_pos=3.2, indentation=1)
+    s_ryth = assurer_section(
+        api_url, headers, doc_id, v_ryth, t_agents, "custom", VUE_RYTHME,
+        options=construire_options_custom_builder(html_rythme, access="full"),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_ryth, {"children": [{"size": 100, "leaf": s_ryth}], "collapsed": []})
+    resultats[VUE_RYTHME] = {"view_id": v_ryth, "section_ids": [s_ryth]}
+
+    # Page 6 : Aide et légende
+    v_aide = assurer_vue_et_page(api_url, headers, doc_id, VUE_AIDE, page_pos=4.0, indentation=0)
+    s_aide = assurer_section(
+        api_url, headers, doc_id, v_aide, t_plan_html, "custom", VUE_AIDE,
+        options=construire_options_renderhtml(cols_ref[("Planning_HTML", "Aide_et_legende_HTML_")]),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_aide, {"children": [{"size": 100, "leaf": s_aide}], "collapsed": []})
+    resultats[VUE_AIDE] = {"view_id": v_aide, "section_ids": [s_aide]}
+
+    print(f"Vues agents déployées avec succès ({len(resultats)} pages).")
+    return resultats
+
+
+if __name__ == "__main__":
+    configurer_vues_agents()

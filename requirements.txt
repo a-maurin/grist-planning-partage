@@ -1,0 +1,10 @@
+# Dépendances cœur (déploiement Grist et export Excel)
+requests>=2.31.0
+openpyxl>=3.1.0
+
+# Suite de tests hors ligne (optionnel en exploitation)
+pytest>=8.0.0
+
+# Compilation de l'exécutable portable Windows (--onedir, optionnel)
+# pyinstaller>=6.0.0
+# truststore>=0.9.0

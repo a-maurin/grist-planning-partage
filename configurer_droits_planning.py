@@ -1,0 +1,301 @@
+# SPDX-FileCopyrightText: 2026 Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# -*- coding: utf-8 -*-
+"""
+Configuration automatique des droits d'accès granulaires dans Grist (planning partagé).
+
+Principes de sécurité :
+1. Verrouillage de la structure (-S) pour tout utilisateur autre que les propriétaires ;
+2. Pilotage dynamique par l'attribut utilisateur user.Agent (Agents.Email, Actif, Est_Gestionnaire)
+   sans aucun courriel figé dans les formules ACL ;
+3. Confidentialité stricte entre agents sur Demandes_Periodes, Synthese et les rythmes ;
+4. Sauvegarde JSON horodatée dans sauvegardes_acl/ avant toute écriture et restauration possible
+   via « python3 configurer_droits_planning.py --restaurer <fichier.json> ».
+"""
+
+import datetime
+import json
+import os
+import sys
+import requests
+
+from config import (
+    DOC_ID,
+    PLANNING_ANNEE,
+    TABLE_PLANNING,
+    TABLE_SYNTHESE,
+    get_grist_credentials,
+)
+from creer_planning_partage import date_to_ts
+
+REQUEST_TIMEOUT = 20
+DOSSIER_SAUVEGARDES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sauvegardes_acl")
+
+USER_ATTR_AGENT = json.dumps({
+    "name": "Agent",
+    "tableId": "Agents",
+    "lookupColId": "Email",
+    "charId": "Email",
+})
+
+EST_GESTIONNAIRE = "user.Access == OWNER or (user.Agent and user.Agent.Actif and user.Agent.Est_Gestionnaire)"
+EST_AGENT_ACTIF = "user.Agent and user.Agent.Actif"
+EST_NON_GESTIONNAIRE = "user.Access != OWNER and not (user.Agent and user.Agent.Actif and user.Agent.Est_Gestionnaire)"
+PROPRE_DEMANDE = "user.Agent and user.Agent.Actif and (rec.Courriel_agent == user.Email or rec.Agent == user.Agent.Nom)"
+PROPRE_AGENT = "user.Agent and user.Agent.Actif and (rec.Email == user.Email or rec.Nom == user.Agent.Nom)"
+
+COLS_DEMANDE_RYTHME = "Demande_Rythme,Demande_Jour_JOP,Demande_Demi_Jour_JOP,Demande_Date_Premier_JOP,Date_Demande,Demande_TP_Jours"
+COLS_RYTHME_ACTIF = "Rythme_Actif,Jour_JOP_Actif,Demi_Jour_JOP_Actif,Date_Premier_JOP_Actif,TP_Jours_Actif,Decide_Par_Rythme,Date_Decision_Rythme"
+
+RESSOURCES_ACL = [
+    {"tableId": "*", "colIds": "*"},
+    {"tableId": "Referentiel_Codes", "colIds": "*"},
+    {"tableId": TABLE_SYNTHESE, "colIds": "*"},
+    {"tableId": "Demandes_Periodes", "colIds": "Statut_Validation"},
+    {"tableId": "Demandes_Periodes", "colIds": "Annulation_Demandee"},
+    {"tableId": "Demandes_Periodes", "colIds": "Derniere_modification"},
+    {"tableId": "Demandes_Periodes", "colIds": "*"},
+    {"tableId": TABLE_PLANNING, "colIds": "*"},
+    {"tableId": "Planning_HTML", "colIds": "*"},
+    {"tableId": "Agents", "colIds": COLS_DEMANDE_RYTHME},
+    {"tableId": "Agents", "colIds": "Statut_Validation_Rythme"},
+    {"tableId": "Agents", "colIds": COLS_RYTHME_ACTIF},
+    {"tableId": "Agents", "colIds": "Est_Connecte"},
+    {"tableId": "Agents", "colIds": "*"},
+    {"tableId": "Parametres", "colIds": "*"},
+    {"tableId": "Jours_Feries", "colIds": "*"},
+    {"tableId": "Vacances_Scolaires", "colIds": "*"},
+    {"tableId": "Acces_Gestionnaires", "colIds": "*"},
+    {"tableId": "Evenements_Collectifs", "colIds": "*"},
+    {"tableId": "Types_Evenements", "colIds": "*"},
+]
+
+CHAMPS_RESSOURCE = ("tableId", "colIds")
+CHAMPS_REGLE = ("resource", "permissionsText", "aclFormula", "rulePos", "userAttributes", "memo")
+
+
+def _lire_table(api_url, headers, doc_id, table_id):
+    r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    return r.json().get("records", [])
+
+
+def _supprimer_lignes(api_url, headers, doc_id, table_id, ids):
+    if ids:
+        requests.post(
+            f"{api_url}/docs/{doc_id}/tables/{table_id}/data/delete",
+            headers=headers,
+            json=ids,
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+
+
+def sauvegarder_regles(api_url, headers, doc_id=DOC_ID, dossier=DOSSIER_SAUVEGARDES):
+    """Enregistre les ressources et règles ACL courantes dans un fichier JSON horodaté."""
+    os.makedirs(dossier, exist_ok=True)
+    chemin = os.path.join(dossier, f"acl_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.json")
+    contenu = {
+        table: _lire_table(api_url, headers, doc_id, table)
+        for table in ("_grist_ACLResources", "_grist_ACLRules")
+    }
+    with open(chemin, "w", encoding="utf-8") as fichier:
+        json.dump(contenu, fichier, ensure_ascii=False, indent=2)
+    print(f"Sauvegarde des règles ACL : {chemin}")
+    return chemin
+
+
+def purger_anciennes_regles(api_url, headers, doc_id=DOC_ID):
+    """Supprime les règles et ressources ACL précédentes (hors ligne système id=1)."""
+    rule_ids = [r["id"] for r in _lire_table(api_url, headers, doc_id, "_grist_ACLRules") if r["id"] > 1]
+    _supprimer_lignes(api_url, headers, doc_id, "_grist_ACLRules", rule_ids)
+
+    res_ids = [r["id"] for r in _lire_table(api_url, headers, doc_id, "_grist_ACLResources") if r["id"] > 1]
+    _supprimer_lignes(api_url, headers, doc_id, "_grist_ACLResources", res_ids)
+
+
+def restaurer_regles(api_url, headers, chemin, doc_id=DOC_ID):
+    """Restaure des règles ACL à partir d'une sauvegarde JSON horodatée."""
+    with open(chemin, "r", encoding="utf-8") as fichier:
+        sauvegarde = json.load(fichier)
+
+    purger_anciennes_regles(api_url, headers, doc_id=doc_id)
+
+    anciennes_res = [r for r in sauvegarde.get("_grist_ACLResources", []) if r["id"] > 1]
+    mapping_res = {1: 1}
+    if anciennes_res:
+        r_res = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_ACLResources/records",
+            headers=headers,
+            json={"records": [{"fields": {k: r["fields"].get(k, "") for k in CHAMPS_RESSOURCE}} for r in anciennes_res]},
+            timeout=REQUEST_TIMEOUT,
+        )
+        r_res.raise_for_status()
+        for ancien, nouveau in zip(anciennes_res, r_res.json().get("records", [])):
+            mapping_res[ancien["id"]] = nouveau["id"]
+
+    regles_a_injecter = []
+    for rec in sauvegarde.get("_grist_ACLRules", []):
+        if rec["id"] == 1:
+            uattr = rec["fields"].get("userAttributes")
+            if uattr:
+                requests.patch(
+                    f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
+                    headers=headers,
+                    json={"records": [{"id": 1, "fields": {"userAttributes": uattr}}]},
+                    timeout=REQUEST_TIMEOUT,
+                ).raise_for_status()
+            continue
+        res_cible = mapping_res.get(rec["fields"].get("resource"))
+        if not res_cible:
+            continue
+        champs = {k: rec["fields"].get(k) for k in CHAMPS_REGLE if rec["fields"].get(k) is not None}
+        champs["resource"] = res_cible
+        regles_a_injecter.append({"fields": champs})
+
+    if regles_a_injecter:
+        requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
+            headers=headers,
+            json={"records": regles_a_injecter},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+    print(f"Restauration ACL terminée depuis {chemin} ({len(regles_a_injecter)} règles).")
+
+
+def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
+    """Construit la liste déclarative complète des règles ACL sans aucun courriel en dur."""
+    ts_deb = date_to_ts(int(annee), 1, 1)
+    ts_fin = date_to_ts(int(annee) + 1, 1, 1)
+    r = lambda table_id, col_ids="*": res_map[(table_id, col_ids)]
+
+    regles = [
+        # 0. Structure réservée aux propriétaires
+        {"resource": r("*"), "permissionsText": "-S", "aclFormula": "user.Access != OWNER", "rulePos": 0.5, "memo": "Modification de structure réservée aux propriétaires"},
+
+        # 1. Tables réservées aux gestionnaires
+        {"resource": r("Acces_Gestionnaires"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": 1.0, "memo": "Espace gestionnaires"},
+        {"resource": r("Acces_Gestionnaires"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": 2.0, "memo": "Accès strictement réservé aux gestionnaires"},
+    ]
+
+    pos = 3.0
+    for table_ges in ("Referentiel_Codes", "Parametres", "Jours_Feries", "Vacances_Scolaires", "Evenements_Collectifs", "Types_Evenements"):
+        regles.append({"resource": r(table_ges), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Gestionnaires pleins pouvoirs sur {table_ges}"})
+        regles.append({"resource": r(table_ges), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.5, "memo": f"Masqué aux non-gestionnaires ({table_ges})"})
+        pos += 1.0
+
+    # 2. Planning et Planning_HTML : lecture seule pour les agents actifs
+    for table_ro in (TABLE_PLANNING, "Planning_HTML"):
+        regles.append({"resource": r(table_ro), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Gestionnaires pleins pouvoirs sur {table_ro}"})
+        regles.append({"resource": r(table_ro), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": f"Lecture seule pour les agents actifs ({table_ro})"})
+        regles.append({"resource": r(table_ro), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": f"Connexion requise ({table_ro})"})
+        pos += 1.0
+
+    # 3. Synthese : compteurs individuels pour l'agent connecté
+    regles.extend([
+        {"resource": r(TABLE_SYNTHESE), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Gestionnaires pleins pouvoirs sur Synthese"},
+        {"resource": r(TABLE_SYNTHESE), "permissionsText": "+R-U-C-D", "aclFormula": "user.Agent and user.Agent.Actif and (rec.Agent == user.Agent.Nom or rec.Code_Agent == user.Agent.Code)", "rulePos": pos + 0.3, "memo": "Consultation individuelle des compteurs"},
+        {"resource": r(TABLE_SYNTHESE), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise sur Synthese"},
+    ])
+    pos += 1.0
+
+    # 4. Demandes_Periodes (colonnes sensibles puis table)
+    regles.extend([
+        {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Validation réservée aux gestionnaires"},
+        {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "+R-U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 0.3, "memo": "Lecture du statut de ses propres demandes"},
+        {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise (Statut_Validation)"},
+
+        {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Gestionnaires : contrôle complet sur Annulation_Demandee"},
+        {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "+R+U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 1.3, "memo": "Agent : droit de demander ou retirer l'annulation de ses propres demandes"},
+        {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 1.6, "memo": "Connexion requise (Annulation_Demandee)"},
+
+        {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Gestionnaires : contrôle complet sur Derniere_modification"},
+        {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "+R+U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 2.3, "memo": "Agent : mise à jour de Derniere_modification sur ses propres demandes"},
+        {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 2.6, "memo": "Connexion requise (Derniere_modification)"},
+
+        {"resource": r("Demandes_Periodes"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 3.0, "memo": "Gestionnaires pleins pouvoirs sur Demandes_Periodes"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-C", "aclFormula": f"{EST_NON_GESTIONNAIRE} and (not user.Agent or (newRec.Courriel_agent != user.Email and newRec.Agent != user.Agent.Nom))", "rulePos": pos + 3.1, "memo": "Saisie uniquement en son propre nom"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-C", "aclFormula": f'{EST_NON_GESTIONNAIRE} and user.Agent and user.Agent.Validation_Conges_Active and newRec.Statut_Validation != "En attente" and newRec.Type_Demande != "Activité"', "rulePos": pos + 3.2, "memo": "Interdiction d'auto-validation d'un congé lorsque la validation est active"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-C-U", "aclFormula": f"not newRec.Date_Debut or newRec.Date_Debut < {ts_deb} or newRec.Date_Debut >= {ts_fin} or (newRec.Date_Fin and (newRec.Date_Fin < {ts_deb} or newRec.Date_Fin >= {ts_fin}))", "rulePos": pos + 3.3, "memo": f"Saisie autorisée uniquement sur l'année {annee}"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-U", "aclFormula": f"{EST_NON_GESTIONNAIRE} and (not user.Agent or (newRec.Courriel_agent != user.Email and newRec.Agent != user.Agent.Nom))", "rulePos": pos + 3.4, "memo": "Interdiction de réassigner une demande à un tiers"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-U", "aclFormula": f'{EST_NON_GESTIONNAIRE} and user.Agent and user.Agent.Validation_Conges_Active and newRec.Type_Demande == "Congé" and newRec.Statut_Validation != "En attente"', "rulePos": pos + 3.5, "memo": "Interdiction de valider un congé par mise à jour directe"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "+R+U+D", "aclFormula": f'{PROPRE_DEMANDE} and (rec.Statut_Validation == "En attente" or rec.Type_Demande == "Activité" or (not user.Agent.Validation_Conges_Active and rec.Statut_Validation == "Validée" and rec.Decide_par == "Saisie prévisionnelle"))', "rulePos": pos + 3.6, "memo": "Modification et suppression de ses propres demandes modifiables"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "+R-U-D", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 3.7, "memo": "Consultation individuelle stricte de ses propres demandes"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "+C-R-U-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 3.8, "memo": "Création de nouvelles demandes pour les agents actifs"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 3.9, "memo": "Connexion requise sur Demandes_Periodes"},
+    ])
+    pos += 5.0
+
+    # 5. Agents (rythmes, Est_Connecte et table)
+    regles.extend([
+        {"resource": r("Agents", "Est_Connecte"), "permissionsText": "+R", "aclFormula": "user.Agent and (user.Access == OWNER or user.Agent.Actif) and (rec.Email == user.Email or rec.Nom == user.Agent.Nom)", "rulePos": pos, "memo": "Identification de la session courante"},
+        {"resource": r("Agents", "Est_Connecte"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.2, "memo": "Masquage de Est_Connecte pour les tiers"},
+
+        {"resource": r("Agents", COLS_DEMANDE_RYTHME), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 0.5, "memo": "Gestionnaires : contrôle complet sur les demandes de rythme"},
+        {"resource": r("Agents", COLS_DEMANDE_RYTHME), "permissionsText": "+R+U", "aclFormula": PROPRE_AGENT, "rulePos": pos + 0.7, "memo": "Modification de ses propres souhaits de rythme"},
+
+        {"resource": r("Agents", "Statut_Validation_Rythme"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Gestionnaires : contrôle complet sur Statut_Validation_Rythme"},
+        {"resource": r("Agents", "Statut_Validation_Rythme"), "permissionsText": "+U", "aclFormula": f'{PROPRE_AGENT} and (newRec.Statut_Validation_Rythme == "En attente" or (not user.Agent.Validation_Conges_Active and newRec.Statut_Validation_Rythme == "Validé"))', "rulePos": pos + 1.2, "memo": "Soumission d'une demande de rythme ou application directe en mode libre"},
+
+        {"resource": r("Agents", COLS_RYTHME_ACTIF), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.5, "memo": "Gestionnaires : contrôle complet sur le rythme actif"},
+        {"resource": r("Agents", COLS_RYTHME_ACTIF), "permissionsText": "+R+U", "aclFormula": f"{PROPRE_AGENT} and not user.Agent.Validation_Conges_Active", "rulePos": pos + 1.7, "memo": "Synchronisation du rythme actif par déclencheur en mode libre"},
+
+        {"resource": r("Agents"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Gestionnaires pleins pouvoirs sur Agents"},
+        {"resource": r("Agents"), "permissionsText": "+R-U-C-D", "aclFormula": PROPRE_AGENT, "rulePos": pos + 2.3, "memo": "Lecture de sa propre fiche agent"},
+        {"resource": r("Agents"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 2.6, "memo": "Connexion requise sur Agents"},
+    ])
+    return regles
+
+
+def configurer_droits_planning(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE, dossier_sauvegardes=DOSSIER_SAUVEGARDES):
+    """Sauvegarde les règles existantes puis applique le modèle ACL dynamique complet."""
+    if not api_url or not headers:
+        api_url, api_key = get_grist_credentials()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
+    chemin_sauvegarde = sauvegarder_regles(api_url, headers, doc_id=doc_id, dossier=dossier_sauvegardes)
+    try:
+        purger_anciennes_regles(api_url, headers, doc_id=doc_id)
+
+        existantes = _lire_table(api_url, headers, doc_id, "_grist_ACLResources")
+        res_map = {(rec["fields"].get("tableId", ""), rec["fields"].get("colIds", "")): rec["id"] for rec in existantes}
+        a_creer = [r for r in RESSOURCES_ACL if (r["tableId"], r["colIds"]) not in res_map]
+        if a_creer:
+            requests.post(
+                f"{api_url}/docs/{doc_id}/tables/_grist_ACLResources/records",
+                headers=headers,
+                json={"records": [{"fields": r} for r in a_creer]},
+                timeout=REQUEST_TIMEOUT,
+            ).raise_for_status()
+            existantes = _lire_table(api_url, headers, doc_id, "_grist_ACLResources")
+            res_map = {(rec["fields"].get("tableId", ""), rec["fields"].get("colIds", "")): rec["id"] for rec in existantes}
+
+        # Configuration de l'attribut utilisateur user.Agent sur la règle système id=1
+        requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
+            headers=headers,
+            json={"records": [{"id": 1, "fields": {"resource": res_map[("*", "*")], "rulePos": 0.1, "userAttributes": USER_ATTR_AGENT}}]},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+
+        regles = construire_regles_acl(res_map, annee=annee)
+        requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_ACLRules/records",
+            headers=headers,
+            json={"records": [{"fields": reg} for reg in regles]},
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+        print(f"Règles ACL appliquées avec succès ({len(regles)} règles, sauvegarde : {chemin_sauvegarde}).")
+        return {"sauvegarde": chemin_sauvegarde, "nb_regles": len(regles)}
+    except Exception:
+        print("Échec lors de l'application des règles ACL : restauration automatique de la sauvegarde...")
+        restaurer_regles(api_url, headers, chemin_sauvegarde, doc_id=doc_id)
+        raise
+
+
+if __name__ == "__main__":
+    api_url, api_key = get_grist_credentials()
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if len(sys.argv) >= 3 and sys.argv[1] == "--restaurer":
+        restaurer_regles(api_url, headers, sys.argv[2], doc_id=DOC_ID)
+    else:
+        configurer_droits_planning(api_url=api_url, headers=headers, doc_id=DOC_ID)

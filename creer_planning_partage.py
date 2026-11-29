@@ -1,0 +1,842 @@
+# SPDX-FileCopyrightText: 2026 Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# -*- coding: utf-8 -*-
+"""
+Création et peuplement initial idempotent du classeur Grist « Planning partagé ».
+
+Ce script réalise les opérations suivantes :
+1. Recherche ou création de l'espace de travail et du document Grist si DOC_ID n'est pas fourni ;
+2. Création des 12 tables métier (dont Planning et Synthese, sans millésime figé dans le schéma) ;
+3. Suppression de Table1 uniquement après vérification de la présence des 12 tables métier ;
+4. Peuplement idempotent des référentiels (Parametres, Referentiel_Codes, Types_Evenements,
+   Jours_Feries calculés pour PLANNING_ANNEE, Vacances_Scolaires Zones A/B/C, 365/366 dates,
+   lignes témoins, agents initiaux et données de démonstration optionnelles).
+"""
+
+import datetime
+import json
+import requests
+
+from config import (
+    AGENTS_INITIAUX,
+    DOC_ID,
+    DOC_ID_PLACEHOLDER,
+    DOC_NAME,
+    INSERER_DONNEES_DEMO,
+    ORG_ID,
+    PLANNING_ANNEE,
+    SEUIL_EFFECTIF_GLOBAL,
+    SEUIL_PERMANENCE_WE,
+    SITES_NOMS,
+    SITES_SERVICE,
+    TABLE_PLANNING,
+    TABLE_SYNTHESE,
+    VALIDATION_CONGES_ACTIVE,
+    WORKSPACE_NAME,
+    ZONE_VACANCES,
+    cle_seuil_site,
+    get_grist_credentials,
+)
+
+REQUEST_TIMEOUT = 20
+
+TABLES_METIER = (
+    TABLE_PLANNING,
+    TABLE_SYNTHESE,
+    "Agents",
+    "Demandes_Periodes",
+    "Referentiel_Codes",
+    "Types_Evenements",
+    "Evenements_Collectifs",
+    "Parametres",
+    "Jours_Feries",
+    "Vacances_Scolaires",
+    "Planning_HTML",
+    "Acces_Gestionnaires",
+)
+
+REFERENTIEL_CODES_INITIAUX = [
+    ("JF", "Jour férié", "Férié", "#2196F3", "Jour férié"),
+    ("JFT", "Jour férié travaillé", "Présence", "#43A047", "Jour férié travaillé"),
+    ("ST", "Samedi travaillé", "Présence", "#43A047", "Samedi travaillé"),
+    ("DT", "Dimanche travaillé", "Présence", "#43A047", "Dimanche travaillé"),
+    ("RH", "Repos hebdomadaire", "Absence", "#FFA726", "Repos hebdomadaire"),
+    ("1/2 RH", "Demi-journée de repos hebdomadaire", "Absence", "#FFA726", "Demi-journée de repos hebdomadaire"),
+    ("ASIE", "Astreinte technique", "Présence", "#FDD835", "Astreinte opérationnelle"),
+    ("ASEN", "Astreinte encadrement", "Présence", "#FDD835", "Astreinte d'encadrement"),
+    ("CA", "Congé annuel", "Absence", "#AB47BC", "Journée complète de congé annuel"),
+    ("1/2 CA", "Demi-journée de congé annuel", "Absence", "#AB47BC", "Demi-journée de congé annuel"),
+    ("CA n-1", "Reliquat de congé annuel", "Absence", "#AB47BC", "Congé annuel reporté de l'année précédente"),
+    ("FRAC", "Congé de fractionnement", "Absence", "#AB47BC", "Journée supplémentaire de fractionnement"),
+    ("RT", "Congé RTT", "Absence", "#8E24AA", "Réduction du temps de travail"),
+    ("1/2 RT", "Demi-journée de congé RTT", "Absence", "#8E24AA", "Demi-journée de congé RTT"),
+    ("RC", "Repos compensateur", "Absence", "#FFA726", "Repos compensateur"),
+    ("1/2 RC", "Demi-journée de repos compensateur", "Absence", "#FFA726", "Demi-journée de repos compensateur"),
+    ("JTEL", "Télétravail", "Présence", "#00BCD4", "Journée complète de télétravail"),
+    ("1/2 JTEL", "Demi-journée de télétravail", "Présence", "#00BCD4", "Demi-journée de télétravail"),
+    ("BTSA", "Appui technique", "Présence", "#3F51B5", "Appui ou mission spécifique"),
+    ("RS", "Réunion de service", "Présence", "#78909C", "Réunion de service"),
+    ("JOP", "Jour d'option", "Absence", "#FF9800", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
+    ("1/2 JOP", "Demi-journée d'option", "Absence", "#FF9800", "Demi-journée d'option"),
+    ("RCM", "Réunion d'encadrement", "Présence", "#546E7A", "Réunion de coordination ou d'encadrement"),
+    ("FORM", "Formation suivie", "Présence", "#3F51B5", "Formation suivie par l'agent"),
+    ("ASA", "Autorisation spéciale d'absence", "Absence", "#EC407A", "Autorisation spéciale d'absence"),
+    ("1/2 ASA", "Demi-journée d'ASA", "Absence", "#EC407A", "Demi-journée d'autorisation spéciale d'absence"),
+    ("AM", "Arrêt maladie", "Absence", "#D32F2F", "Arrêt maladie"),
+    ("1/2 AM", "Demi-journée d'arrêt maladie", "Absence", "#D32F2F", "Demi-journée d'arrêt maladie"),
+    ("TP", "Temps partiel", "Absence", "#64748B", "Absence liée au temps partiel"),
+    ("1/2 TP", "Demi-journée de temps partiel", "Absence", "#64748B", "Demi-journée d'absence liée au temps partiel"),
+]
+
+TYPES_EVENEMENTS_INITIAUX = [
+    ("Réunion de service", "Réunion collective du service", "Jaune", False),
+    ("RCM", "Réunion de coordination et d'encadrement", "Vert", False),
+    ("Mission de terrain", "Opération ou contrôle de terrain", "Bleu", False),
+    ("Séminaire", "Séminaire interne ou inter-services", "Gris", False),
+    ("Formation", "Session de formation professionnelle", "Gris", False),
+    ("Connaissance", "Suivi technique ou acquisition de données", "Cyan", False),
+    ("Appui technique", "Intervention d'appui ou expertise", "Violet", False),
+    ("Permanence", "Permanence ou accueil programmé", "Ardoise", False),
+    ("Autre", "Événement ponctuel ou mission spécifique", "Gris", False),
+]
+
+# Calendrier des vacances scolaires métropolitaines (Zones A, B, C) pour 2026 à 2028.
+# Chaque entrée : (libelle, (y1, m1, d1), (y2, m2, d2))
+VACANCES_SCOLAIRES_REF = {
+    2026: {
+        "Zone A": [
+            ("Fin des vacances de Noël 2025-2026", (2026, 1, 1), (2026, 1, 4)),
+            ("Vacances d'hiver", (2026, 2, 7), (2026, 2, 22)),
+            ("Vacances de printemps", (2026, 4, 4), (2026, 4, 19)),
+            ("Pont de l'Ascension", (2026, 5, 14), (2026, 5, 17)),
+            ("Vacances d'été", (2026, 7, 4), (2026, 8, 31)),
+            ("Vacances de la Toussaint", (2026, 10, 17), (2026, 11, 1)),
+            ("Vacances de Noël", (2026, 12, 19), (2026, 12, 31)),
+        ],
+        "Zone B": [
+            ("Fin des vacances de Noël 2025-2026", (2026, 1, 1), (2026, 1, 4)),
+            ("Vacances d'hiver", (2026, 2, 14), (2026, 3, 1)),
+            ("Vacances de printemps", (2026, 4, 11), (2026, 4, 26)),
+            ("Pont de l'Ascension", (2026, 5, 14), (2026, 5, 17)),
+            ("Vacances d'été", (2026, 7, 4), (2026, 8, 31)),
+            ("Vacances de la Toussaint", (2026, 10, 17), (2026, 11, 1)),
+            ("Vacances de Noël", (2026, 12, 19), (2026, 12, 31)),
+        ],
+        "Zone C": [
+            ("Fin des vacances de Noël 2025-2026", (2026, 1, 1), (2026, 1, 4)),
+            ("Vacances d'hiver", (2026, 2, 21), (2026, 3, 8)),
+            ("Vacances de printemps", (2026, 4, 18), (2026, 5, 3)),
+            ("Pont de l'Ascension", (2026, 5, 14), (2026, 5, 17)),
+            ("Vacances d'été", (2026, 7, 4), (2026, 8, 31)),
+            ("Vacances de la Toussaint", (2026, 10, 17), (2026, 11, 1)),
+            ("Vacances de Noël", (2026, 12, 19), (2026, 12, 31)),
+        ],
+    },
+    2027: {
+        "Zone A": [
+            ("Fin des vacances de Noël 2026-2027", (2027, 1, 1), (2027, 1, 3)),
+            ("Vacances d'hiver", (2027, 2, 13), (2027, 2, 28)),
+            ("Vacances de printemps", (2027, 4, 10), (2027, 4, 25)),
+            ("Pont de l'Ascension", (2027, 5, 6), (2027, 5, 9)),
+            ("Vacances d'été", (2027, 7, 3), (2027, 9, 1)),
+            ("Vacances de la Toussaint", (2027, 10, 23), (2027, 11, 7)),
+            ("Vacances de Noël", (2027, 12, 18), (2027, 12, 31)),
+        ],
+        "Zone B": [
+            ("Fin des vacances de Noël 2026-2027", (2027, 1, 1), (2027, 1, 3)),
+            ("Vacances d'hiver", (2027, 2, 20), (2027, 3, 7)),
+            ("Vacances de printemps", (2027, 4, 17), (2027, 5, 2)),
+            ("Pont de l'Ascension", (2027, 5, 6), (2027, 5, 9)),
+            ("Vacances d'été", (2027, 7, 3), (2027, 9, 1)),
+            ("Vacances de la Toussaint", (2027, 10, 23), (2027, 11, 7)),
+            ("Vacances de Noël", (2027, 12, 18), (2027, 12, 31)),
+        ],
+        "Zone C": [
+            ("Fin des vacances de Noël 2026-2027", (2027, 1, 1), (2027, 1, 3)),
+            ("Vacances d'hiver", (2027, 2, 6), (2027, 2, 21)),
+            ("Vacances de printemps", (2027, 4, 3), (2027, 4, 18)),
+            ("Pont de l'Ascension", (2027, 5, 6), (2027, 5, 9)),
+            ("Vacances d'été", (2027, 7, 3), (2027, 9, 1)),
+            ("Vacances de la Toussaint", (2027, 10, 23), (2027, 11, 7)),
+            ("Vacances de Noël", (2027, 12, 18), (2027, 12, 31)),
+        ],
+    },
+    2028: {
+        "Zone A": [
+            ("Fin des vacances de Noël 2027-2028", (2028, 1, 1), (2028, 1, 2)),
+            ("Vacances d'hiver", (2028, 2, 12), (2028, 2, 27)),
+            ("Vacances de printemps", (2028, 4, 8), (2028, 4, 23)),
+            ("Pont de l'Ascension", (2028, 5, 25), (2028, 5, 28)),
+            ("Vacances d'été", (2028, 7, 8), (2028, 9, 3)),
+            ("Vacances de la Toussaint", (2028, 10, 21), (2028, 11, 5)),
+            ("Vacances de Noël", (2028, 12, 23), (2028, 12, 31)),
+        ],
+        "Zone B": [
+            ("Fin des vacances de Noël 2027-2028", (2028, 1, 1), (2028, 1, 2)),
+            ("Vacances d'hiver", (2028, 2, 26), (2028, 3, 12)),
+            ("Vacances de printemps", (2028, 4, 22), (2028, 5, 7)),
+            ("Pont de l'Ascension", (2028, 5, 25), (2028, 5, 28)),
+            ("Vacances d'été", (2028, 7, 8), (2028, 9, 3)),
+            ("Vacances de la Toussaint", (2028, 10, 21), (2028, 11, 5)),
+            ("Vacances de Noël", (2028, 12, 23), (2028, 12, 31)),
+        ],
+        "Zone C": [
+            ("Fin des vacances de Noël 2027-2028", (2028, 1, 1), (2028, 1, 2)),
+            ("Vacances d'hiver", (2028, 2, 19), (2028, 3, 5)),
+            ("Vacances de printemps", (2028, 4, 15), (2028, 4, 30)),
+            ("Pont de l'Ascension", (2028, 5, 25), (2028, 5, 28)),
+            ("Vacances d'été", (2028, 7, 8), (2028, 9, 3)),
+            ("Vacances de la Toussaint", (2028, 10, 21), (2028, 11, 5)),
+            ("Vacances de Noël", (2028, 12, 23), (2028, 12, 31)),
+        ],
+    },
+}
+
+
+def date_to_ts(y, m, d):
+    """Convertit une date (année, mois, jour) en timestamp UTC à minuit."""
+    return int(datetime.datetime(y, m, d, 0, 0, 0, tzinfo=datetime.timezone.utc).timestamp())
+
+
+def calculer_paques(annee):
+    """Calcule le dimanche de Pâques pour une année grégorienne (algorithme de Butcher-Meeus)."""
+    a = annee % 19
+    b = annee // 100
+    c = annee % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mois = (h + l - 7 * m + 114) // 31
+    jour = ((h + l - 7 * m + 114) % 31) + 1
+    return datetime.date(annee, mois, jour)
+
+
+def calculer_jours_feries(annee):
+    """Retourne les 11 jours fériés légaux français pour l'année demandée."""
+    paques = calculer_paques(annee)
+    lundi_paques = paques + datetime.timedelta(days=1)
+    ascension = paques + datetime.timedelta(days=39)
+    lundi_pentecote = paques + datetime.timedelta(days=50)
+
+    jours = [
+        (datetime.date(annee, 1, 1), "Jour de l'An"),
+        (lundi_paques, "Lundi de Pâques"),
+        (datetime.date(annee, 5, 1), "Fête du Travail"),
+        (datetime.date(annee, 5, 8), "Victoire 1945"),
+        (ascension, "Ascension"),
+        (lundi_pentecote, "Lundi de Pentecôte"),
+        (datetime.date(annee, 7, 14), "Fête Nationale"),
+        (datetime.date(annee, 8, 15), "Assomption"),
+        (datetime.date(annee, 11, 1), "Toussaint"),
+        (datetime.date(annee, 11, 11), "Armistice 1918"),
+        (datetime.date(annee, 12, 25), "Noël"),
+    ]
+    jours.sort(key=lambda item: item[0])
+    return [
+        {
+            "Date": date_to_ts(dt.year, dt.month, dt.day),
+            "Libelle": libelle,
+            "Annee": annee,
+            "date_obj": dt,
+        }
+        for dt, libelle in jours
+    ]
+
+
+def obtenir_vacances_scolaires(annee, zone):
+    """Retourne les plages de vacances scolaires pour l'année et la zone demandées (repli vide sans erreur)."""
+    zone_norm = str(zone or "").strip()
+    if not zone_norm:
+        return []
+    for z in ("Zone A", "Zone B", "Zone C"):
+        if zone_norm.lower() in (z.lower(), z[-1].lower()):
+            zone_norm = z
+            break
+
+    par_zone = VACANCES_SCOLAIRES_REF.get(int(annee), {})
+    plages = par_zone.get(zone_norm)
+    if not plages:
+        return []
+    return [
+        {
+            "Libelle": libelle,
+            "Zone": zone_norm,
+            "Date_Debut": date_to_ts(*deb),
+            "Date_Fin": date_to_ts(*fin),
+            "Annee": int(annee),
+        }
+        for libelle, deb, fin in plages
+    ]
+
+
+def generer_dates_annee(annee):
+    """Génère la liste ordonnée des timestamps UTC minuit pour tous les jours de l'année."""
+    courant = datetime.date(annee, 1, 1)
+    fin = datetime.date(annee, 12, 31)
+    dates = []
+    while courant <= fin:
+        dates.append(date_to_ts(courant.year, courant.month, courant.day))
+        courant += datetime.timedelta(days=1)
+    return dates
+
+
+def _est_doc_id_configure(doc_id):
+    """Indique si un identifiant de document cible réel a été configuré."""
+    return bool(doc_id and str(doc_id).strip() and str(doc_id).strip() != DOC_ID_PLACEHOLDER)
+
+
+def obtenir_ou_creer_espace(api_url, headers, org_id=ORG_ID, workspace_name=WORKSPACE_NAME):
+    """Recherche l'espace de travail configuré dans l'organisation ou le crée s'il n'existe pas."""
+    r = requests.get(f"{api_url}/orgs/{org_id}/workspaces", headers=headers, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    for ws in r.json():
+        if ws.get("name") == workspace_name:
+            print(f"Espace de travail existant trouvé : {ws['name']} (id {ws['id']})")
+            return ws["id"]
+
+    r_create = requests.post(
+        f"{api_url}/orgs/{org_id}/workspaces",
+        headers=headers,
+        json={"name": workspace_name},
+        timeout=REQUEST_TIMEOUT,
+    )
+    r_create.raise_for_status()
+    ws_id = r_create.json()
+    print(f"Espace de travail créé : {workspace_name} (id {ws_id})")
+    return ws_id
+
+
+def obtenir_ou_creer_document(
+    api_url,
+    headers,
+    doc_id=DOC_ID,
+    org_id=ORG_ID,
+    workspace_name=WORKSPACE_NAME,
+    doc_name=DOC_NAME,
+):
+    """Retourne le doc_id configuré ou crée le document dans l'espace de travail cible."""
+    if _est_doc_id_configure(doc_id):
+        print(f"Utilisation du document cible configuré : {doc_id}")
+        return doc_id
+
+    ws_id = obtenir_ou_creer_espace(api_url, headers, org_id=org_id, workspace_name=workspace_name)
+    r = requests.get(f"{api_url}/workspaces/{ws_id}", headers=headers, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    for doc in r.json().get("docs", []):
+        if doc.get("name") == doc_name:
+            print(f"Document existant trouvé : {doc['name']} (id {doc['id']})")
+            return doc["id"]
+
+    r_doc = requests.post(
+        f"{api_url}/workspaces/{ws_id}/docs",
+        headers=headers,
+        json={"name": doc_name},
+        timeout=REQUEST_TIMEOUT,
+    )
+    r_doc.raise_for_status()
+    nouveau_doc_id = r_doc.json()
+    print(f"Document créé : {doc_name} (id {nouveau_doc_id})")
+    return nouveau_doc_id
+
+
+def _definitions_tables_initiales():
+    """Définit le schéma de base des 12 tables métier (les formules sont appliquées dans configurer_colonnes.py)."""
+    date_opts = json.dumps({"widget": "TextBox", "dateFormat": "DD/MM/YYYY", "isCustomDateFormat": True})
+    return [
+        {
+            "id": TABLE_PLANNING,
+            "columns": [
+                {"id": "Date", "fields": {"label": "Date", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Jour", "fields": {"label": "Jour", "type": "Text"}},
+                {"id": "Est_Ferie", "fields": {"label": "Férié", "type": "Bool"}},
+                {"id": "Operations", "fields": {"label": "Opérations / Réunions", "type": "Text"}},
+                {"id": "Etat_Agents", "fields": {"label": "État des agents (JSON)", "type": "Text"}},
+                {"id": "Effectifs_Presents", "fields": {"label": "Effectif présent", "type": "Numeric"}},
+                {"id": "Effectifs_Par_Site", "fields": {"label": "Effectifs par site (JSON)", "type": "Text"}},
+                {"id": "Alerte_effectifs", "fields": {"label": "Alerte effectifs", "type": "Text"}},
+            ],
+        },
+        {
+            "id": TABLE_SYNTHESE,
+            "columns": [
+                {"id": "Agent", "fields": {"label": "Agent", "type": "Text"}},
+                {"id": "Initiales", "fields": {"label": "Initiales", "type": "Text"}},
+                {"id": "Code_Agent", "fields": {"label": "Code agent", "type": "Text"}},
+                {"id": "gristHelper_Compteurs", "fields": {"label": "Compteurs JSON", "type": "Text"}},
+                {"id": "CA", "fields": {"label": "CA", "type": "Numeric"}},
+                {"id": "CA_N_1", "fields": {"label": "CA n-1", "type": "Numeric"}},
+                {"id": "FRAC", "fields": {"label": "FRAC", "type": "Numeric"}},
+                {"id": "Total_Conges", "fields": {"label": "Total congés", "type": "Numeric"}},
+                {"id": "RT", "fields": {"label": "RT", "type": "Numeric"}},
+                {"id": "JOP", "fields": {"label": "JOP", "type": "Numeric"}},
+                {"id": "RC", "fields": {"label": "RC", "type": "Numeric"}},
+                {"id": "TP", "fields": {"label": "TP", "type": "Numeric"}},
+                {"id": "ASA", "fields": {"label": "ASA", "type": "Numeric"}},
+                {"id": "AM", "fields": {"label": "AM", "type": "Numeric"}},
+                {"id": "ST", "fields": {"label": "ST", "type": "Numeric"}},
+                {"id": "DT", "fields": {"label": "DT", "type": "Numeric"}},
+                {"id": "JFT", "fields": {"label": "JFT", "type": "Numeric"}},
+                {"id": "ASEN", "fields": {"label": "ASEN", "type": "Numeric"}},
+                {"id": "ASIE", "fields": {"label": "ASIE", "type": "Numeric"}},
+                {"id": "JTEL", "fields": {"label": "JTEL", "type": "Numeric"}},
+                {"id": "FORM", "fields": {"label": "FORM", "type": "Numeric"}},
+                {"id": "BTSA", "fields": {"label": "BTSA", "type": "Numeric"}},
+                {"id": "Brigade", "fields": {"label": "Implantation", "type": "Text"}},
+                {"id": "Quotite", "fields": {"label": "Quotité", "type": "Text"}},
+                {"id": "Option_TT", "fields": {"label": "Rythme", "type": "Text"}},
+                {"id": "Jour_JOP", "fields": {"label": "Jour JOP", "type": "Text"}},
+                {"id": "Demi_Jour_JOP", "fields": {"label": "Créneau JOP", "type": "Text"}},
+                {"id": "Date_Premier_JOP", "fields": {"label": "Date premier JOP", "type": "Date", "widgetOptions": date_opts}},
+            ],
+        },
+        {
+            "id": "Agents",
+            "columns": [
+                {"id": "Nom", "fields": {"label": "Nom", "type": "Text"}},
+                {"id": "Email", "fields": {"label": "Courriel", "type": "Text"}},
+                {"id": "Initiales", "fields": {"label": "Initiales", "type": "Text"}},
+                {"id": "Code", "fields": {"label": "Code", "type": "Text"}},
+                {"id": "Brigade", "fields": {"label": "Implantation", "type": "Choice", "widgetOptions": json.dumps({"choices": SITES_NOMS})}},
+                {"id": "Actif", "fields": {"label": "Actif", "type": "Bool"}},
+                {"id": "Est_Gestionnaire", "fields": {"label": "Gestionnaire", "type": "Bool"}},
+                {"id": "Ordre_Affichage", "fields": {"label": "Ordre d'affichage", "type": "Int"}},
+                {"id": "Quotite_Travail", "fields": {"label": "Quotité de travail", "type": "Choice"}},
+                {"id": "Rythme_Actif", "fields": {"label": "Rythme de travail actif", "type": "Choice"}},
+                {"id": "Jour_JOP_Actif", "fields": {"label": "Jour JOP actif", "type": "Choice"}},
+                {"id": "Demi_Jour_JOP_Actif", "fields": {"label": "Créneau JOP actif", "type": "Choice"}},
+                {"id": "Date_Premier_JOP_Actif", "fields": {"label": "Date premier JOP actif", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "TP_Jours_Actif", "fields": {"label": "Jours de temps partiel actifs", "type": "Text"}},
+                {"id": "Demande_Rythme", "fields": {"label": "Rythme de travail souhaité", "type": "Choice"}},
+                {"id": "Demande_Jour_JOP", "fields": {"label": "Jour JOP souhaité", "type": "Choice"}},
+                {"id": "Demande_Demi_Jour_JOP", "fields": {"label": "Créneau JOP souhaité", "type": "Choice"}},
+                {"id": "Demande_Date_Premier_JOP", "fields": {"label": "Date premier JOP souhaité", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Demande_TP_Jours", "fields": {"label": "Jours de temps partiel souhaités", "type": "Text"}},
+                {"id": "Statut_Validation_Rythme", "fields": {"label": "Statut validation rythme", "type": "Choice"}},
+                {"id": "Date_Demande", "fields": {"label": "Date de la demande", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Decide_Par_Rythme", "fields": {"label": "Décidé par", "type": "Text"}},
+                {"id": "Date_Decision_Rythme", "fields": {"label": "Date décision", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Semainier_HTML", "fields": {"label": "Semainier (HTML)", "type": "Text"}},
+                {"id": "Est_Connecte", "fields": {"label": "Est connecté", "type": "Bool"}},
+                {"id": "Validation_Conges_Active", "fields": {"label": "Validation congés active", "type": "Bool"}},
+            ],
+        },
+        {
+            "id": "Demandes_Periodes",
+            "columns": [
+                {"id": "Date_Debut", "fields": {"label": "Date de début", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Date_Fin", "fields": {"label": "Date de fin", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Agent", "fields": {"label": "Agent", "type": "Choice"}},
+                {"id": "Creneau", "fields": {"label": "Créneau", "type": "Choice"}},
+                {"id": "Motif_Conge", "fields": {"label": "Motif congé ou absence", "type": "Choice"}},
+                {"id": "Activite_Libre", "fields": {"label": "Activité ou mission", "type": "Text"}},
+                {"id": "Motif", "fields": {"label": "Motif", "type": "Text"}},
+                {"id": "Commentaire", "fields": {"label": "Commentaire", "type": "Text"}},
+                {"id": "Inclure_WE_Feries", "fields": {"label": "Inclure WE et fériés", "type": "Bool"}},
+                {"id": "Statut_Validation", "fields": {"label": "Statut de validation", "type": "Choice"}},
+                {"id": "Type_Demande", "fields": {"label": "Type de demande", "type": "Choice"}},
+                {"id": "Initiales", "fields": {"label": "Initiales", "type": "Text"}},
+                {"id": "Courriel_agent", "fields": {"label": "Courriel agent", "type": "Text"}},
+                {"id": "Code_Agent", "fields": {"label": "Code agent", "type": "Text"}},
+                {"id": "Est_Valide", "fields": {"label": "Est validée", "type": "Bool"}},
+                {"id": "Alerte_Controle", "fields": {"label": "Alerte contrôle", "type": "Text"}},
+                {"id": "Motif_Refus", "fields": {"label": "Motif de refus", "type": "Text"}},
+                {"id": "Decide_par", "fields": {"label": "Décidé par", "type": "Text"}},
+                {"id": "Date_Decision", "fields": {"label": "Date de décision", "type": "DateTime:Europe/Paris"}},
+                {"id": "Agents_Lies", "fields": {"label": "Agents liés", "type": "RefList:Agents"}},
+                {"id": "Annulation_Demandee", "fields": {"label": "Annulation demandée", "type": "Bool"}},
+                {"id": "A_Instruire", "fields": {"label": "À instruire", "type": "Bool"}},
+                {"id": "Date_de_saisie", "fields": {"label": "Date de saisie", "type": "DateTime:Europe/Paris"}},
+                {"id": "Auteur_de_la_saisie", "fields": {"label": "Auteur de la saisie", "type": "Text"}},
+                {"id": "Derniere_modification", "fields": {"label": "Dernière modification", "type": "DateTime:Europe/Paris"}},
+            ],
+        },
+        {
+            "id": "Referentiel_Codes",
+            "columns": [
+                {"id": "Code", "fields": {"label": "Code", "type": "Text"}},
+                {"id": "Libelle", "fields": {"label": "Libellé", "type": "Text"}},
+                {"id": "Categorie", "fields": {"label": "Catégorie", "type": "Text"}},
+                {"id": "Couleur", "fields": {"label": "Couleur", "type": "Text"}},
+                {"id": "Description", "fields": {"label": "Description", "type": "Text"}},
+                {"id": "Compte_Absent", "fields": {"label": "Compte absent", "type": "Bool"}},
+            ],
+        },
+        {
+            "id": "Types_Evenements",
+            "columns": [
+                {"id": "Nom", "fields": {"label": "Nom", "type": "Text"}},
+                {"id": "Description", "fields": {"label": "Description", "type": "Text"}},
+                {"id": "Couleur", "fields": {"label": "Couleur", "type": "Choice", "widgetOptions": json.dumps({"choices": ["Bleu", "Cyan", "Vert", "Jaune", "Violet", "Ardoise", "Gris"]})}},
+                {"id": "Compte_Absent", "fields": {"label": "Compte absent", "type": "Bool", "widgetOptions": json.dumps({"widget": "CheckBox"})}},
+            ],
+        },
+        {
+            "id": "Evenements_Collectifs",
+            "columns": [
+                {"id": "Date_Debut", "fields": {"label": "Date de début", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Date_Fin", "fields": {"label": "Date de fin", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Creneau", "fields": {"label": "Créneau", "type": "Choice"}},
+                {"id": "Type_Evenement", "fields": {"label": "Type d'événement", "type": "Ref:Types_Evenements"}},
+                {"id": "Intitule", "fields": {"label": "Intitulé", "type": "Text"}},
+                {"id": "Tout_Le_Service", "fields": {"label": "Tout le service", "type": "Bool"}},
+                {"id": "Agents_Concernes", "fields": {"label": "Agents concernés", "type": "ChoiceList"}},
+            ],
+        },
+        {
+            "id": "Parametres",
+            "columns": [
+                {"id": "Cle", "fields": {"label": "Clé", "type": "Text"}},
+                {"id": "Valeur", "fields": {"label": "Valeur", "type": "Numeric"}},
+                {"id": "Description", "fields": {"label": "Description", "type": "Text"}},
+            ],
+        },
+        {
+            "id": "Jours_Feries",
+            "columns": [
+                {"id": "Date", "fields": {"label": "Date", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Libelle", "fields": {"label": "Libellé", "type": "Text"}},
+                {"id": "Annee", "fields": {"label": "Année", "type": "Int"}},
+            ],
+        },
+        {
+            "id": "Vacances_Scolaires",
+            "columns": [
+                {"id": "Libelle", "fields": {"label": "Libellé", "type": "Text"}},
+                {"id": "Zone", "fields": {"label": "Zone scolaire", "type": "Text"}},
+                {"id": "Date_Debut", "fields": {"label": "Date de début", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Date_Fin", "fields": {"label": "Date de fin", "type": "Date", "widgetOptions": date_opts}},
+                {"id": "Annee", "fields": {"label": "Année", "type": "Int"}},
+            ],
+        },
+        {
+            "id": "Planning_HTML",
+            "columns": [
+                {"id": "Titre", "fields": {"label": "Titre", "type": "Text"}},
+                {"id": "Html", "fields": {"label": "Planning (HTML)", "type": "Text"}},
+                {"id": "Situation_du_jour_HTML_unifie_", "fields": {"label": "Situation du jour (HTML)", "type": "Text"}},
+                {"id": "Referentiel_UI_JSON", "fields": {"label": "Référentiel UI (JSON)", "type": "Text"}},
+                {"id": "Aide_et_legende_HTML_", "fields": {"label": "Aide et légende (HTML)", "type": "Text"}},
+            ],
+        },
+        {
+            "id": "Acces_Gestionnaires",
+            "columns": [
+                {"id": "Titre", "fields": {"label": "Titre", "type": "Text"}},
+                {"id": "Description", "fields": {"label": "Description", "type": "Text"}},
+                {"id": "Synthese_Html", "fields": {"label": "Synthèse annuelle (HTML)", "type": "Text"}},
+                {"id": "Accueil_Gestionnaires_HTML", "fields": {"label": "Accueil gestionnaires (HTML)", "type": "Text"}},
+            ],
+        },
+    ]
+
+
+def creer_tables_si_absentes(api_url, headers, doc_id):
+    """Crée les tables métier manquantes et retourne la liste finale des tables existantes."""
+    r_tbls = requests.get(f"{api_url}/docs/{doc_id}/tables", headers=headers, timeout=REQUEST_TIMEOUT)
+    r_tbls.raise_for_status()
+    existantes = {t["id"] for t in r_tbls.json().get("tables", [])}
+
+    a_creer = [spec for spec in _definitions_tables_initiales() if spec["id"] not in existantes]
+    if a_creer:
+        r_post = requests.post(
+            f"{api_url}/docs/{doc_id}/tables",
+            headers=headers,
+            json={"tables": a_creer},
+            timeout=REQUEST_TIMEOUT,
+        )
+        r_post.raise_for_status()
+        print(f"{len(a_creer)} table(s) métier créée(s) : {[t['id'] for t in a_creer]}")
+        existantes.update(t["id"] for t in a_creer)
+    else:
+        print("Toutes les 12 tables métier sont déjà présentes.")
+    return existantes
+
+
+def supprimer_table1_si_presente(api_url, headers, doc_id):
+    """Supprime la table vierge Table1 uniquement si les 12 tables métier existent bien."""
+    r_tbls = requests.get(f"{api_url}/docs/{doc_id}/tables", headers=headers, timeout=REQUEST_TIMEOUT)
+    r_tbls.raise_for_status()
+    existantes = {t["id"] for t in r_tbls.json().get("tables", [])}
+
+    manquantes = [t for t in TABLES_METIER if t not in existantes]
+    if manquantes:
+        raise RuntimeError(f"Suppression de Table1 annulée : tables métier manquantes {manquantes}")
+
+    if "Table1" in existantes:
+        requests.post(
+            f"{api_url}/docs/{doc_id}/apply",
+            headers=headers,
+            json=[["RemoveTable", "Table1"]],
+            timeout=REQUEST_TIMEOUT,
+        ).raise_for_status()
+        print("Table initiale 'Table1' supprimée après création des 12 tables métier.")
+
+
+def _lire_enregistrements(api_url, headers, doc_id, table_id):
+    r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
+    r.raise_for_status()
+    return r.json().get("records", [])
+
+
+def _ajouter_enregistrements(api_url, headers, doc_id, table_id, champs_list):
+    if not champs_list:
+        return
+    r = requests.post(
+        f"{api_url}/docs/{doc_id}/tables/{table_id}/records",
+        headers=headers,
+        json={"records": [{"fields": f} for f in champs_list]},
+        timeout=REQUEST_TIMEOUT,
+    )
+    r.raise_for_status()
+
+
+def peupler_donnees_initiales(
+    api_url,
+    headers,
+    doc_id,
+    annee=PLANNING_ANNEE,
+    zone_vacances=ZONE_VACANCES,
+    sites_service=None,
+    agents_initiaux=None,
+    inserer_demo=INSERER_DONNEES_DEMO,
+):
+    """Peuple les référentiels, dates, jours fériés, vacances et agents de manière strictement idempotente."""
+    sites = SITES_SERVICE if sites_service is None else list(sites_service)
+    agents = AGENTS_INITIAUX if agents_initiaux is None else list(agents_initiaux)
+
+    # 1. Parametres (globaux + 0, 1 ou N sites)
+    params_existants = {
+        rec["fields"].get("Cle") for rec in _lire_enregistrements(api_url, headers, doc_id, "Parametres")
+    }
+    params_attendus = [
+        {
+            "Cle": "seuil_effectif_global",
+            "Valeur": SEUIL_EFFECTIF_GLOBAL,
+            "Description": "Seuil minimum d'effectif global en semaine",
+        },
+        {
+            "Cle": "seuil_permanence_we",
+            "Valeur": SEUIL_PERMANENCE_WE,
+            "Description": "Seuil minimum de permanence week-end et jours fériés",
+        },
+        {
+            "Cle": "validation_conges_active",
+            "Valeur": 1 if VALIDATION_CONGES_ACTIVE else 0,
+            "Description": "Validation hiérarchique des absences et rythmes (0 = saisie prévisionnelle libre, 1 = validation requise)",
+        },
+    ]
+    for site in sites:
+        params_attendus.append({
+            "Cle": cle_seuil_site(site["nom"]),
+            "Valeur": int(site.get("seuil", 1)),
+            "Description": f"Seuil minimum d'effectif en semaine pour l'implantation {site['nom']}",
+        })
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, "Parametres",
+        [p for p in params_attendus if p["Cle"] not in params_existants],
+    )
+
+    # 2. Referentiel_Codes
+    codes_existants = {
+        rec["fields"].get("Code") for rec in _lire_enregistrements(api_url, headers, doc_id, "Referentiel_Codes")
+    }
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, "Referentiel_Codes",
+        [
+            {"Code": c, "Libelle": lib, "Categorie": cat, "Couleur": col, "Description": desc}
+            for c, lib, cat, col, desc in REFERENTIEL_CODES_INITIAUX
+            if c not in codes_existants
+        ],
+    )
+
+    # 3. Types_Evenements (tous Compte_Absent=False par défaut)
+    types_existants = {
+        rec["fields"].get("Nom") for rec in _lire_enregistrements(api_url, headers, doc_id, "Types_Evenements")
+    }
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, "Types_Evenements",
+        [
+            {"Nom": nom, "Description": desc, "Couleur": col, "Compte_Absent": bool(ca)}
+            for nom, desc, col, ca in TYPES_EVENEMENTS_INITIAUX
+            if nom not in types_existants
+        ],
+    )
+
+    # 4. Jours_Feries pour l'année configurée
+    feries_existants = {
+        rec["fields"].get("Date") for rec in _lire_enregistrements(api_url, headers, doc_id, "Jours_Feries")
+    }
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, "Jours_Feries",
+        [
+            {"Date": jf["Date"], "Libelle": jf["Libelle"], "Annee": jf["Annee"]}
+            for jf in calculer_jours_feries(annee)
+            if jf["Date"] not in feries_existants
+        ],
+    )
+
+    # 5. Vacances_Scolaires (Zones A/B/C 2026-2028, repli propre vide hors plage)
+    vacances_prevues = obtenir_vacances_scolaires(annee, zone_vacances)
+    if vacances_prevues:
+        vac_existantes = {
+            (rec["fields"].get("Libelle"), rec["fields"].get("Zone"), rec["fields"].get("Annee"))
+            for rec in _lire_enregistrements(api_url, headers, doc_id, "Vacances_Scolaires")
+        }
+        _ajouter_enregistrements(
+            api_url, headers, doc_id, "Vacances_Scolaires",
+            [
+                v for v in vacances_prevues
+                if (v["Libelle"], v["Zone"], v["Annee"]) not in vac_existantes
+            ],
+        )
+    elif zone_vacances:
+        print(
+            f"Note : aucun calendrier scolaire intégré pour {annee} ({zone_vacances}). "
+            "Complétez directement la table 'Vacances_Scolaires' dans Grist."
+        )
+
+    # 6. Dates quotidiennes dans Planning (365 ou 366 jours)
+    dates_existantes = {
+        rec["fields"].get("Date") for rec in _lire_enregistrements(api_url, headers, doc_id, TABLE_PLANNING)
+    }
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, TABLE_PLANNING,
+        [{"Date": ts} for ts in generer_dates_annee(annee) if ts not in dates_existantes],
+    )
+
+    # 7. Lignes témoins Planning_HTML et Acces_Gestionnaires
+    if not _lire_enregistrements(api_url, headers, doc_id, "Planning_HTML"):
+        _ajouter_enregistrements(
+            api_url, headers, doc_id, "Planning_HTML",
+            [{"Titre": f"Planning partagé {annee}"}],
+        )
+    if not _lire_enregistrements(api_url, headers, doc_id, "Acces_Gestionnaires"):
+        _ajouter_enregistrements(
+            api_url, headers, doc_id, "Acces_Gestionnaires",
+            [{"Titre": "Espace Gestionnaires", "Description": "Table témoin de contrôle d'accès gestionnaires"}],
+        )
+
+    # 8. Agents et Synthese (dont la ligne technique 'Tous les agents')
+    agents_existants = _lire_enregistrements(api_url, headers, doc_id, "Agents")
+    noms_existants = {rec["fields"].get("Nom") for rec in agents_existants}
+    agents_a_inserer = []
+    for ag in agents:
+        if ag["Nom"] not in noms_existants:
+            fiche = {
+                "Nom": ag["Nom"],
+                "Email": ag.get("Email", ""),
+                "Initiales": ag.get("Initiales", ""),
+                "Code": ag.get("Code", ""),
+                "Brigade": ag.get("Brigade", sites[0]["nom"] if sites else ""),
+                "Actif": bool(ag.get("Actif", True)),
+                "Est_Gestionnaire": bool(ag.get("Est_Gestionnaire", False)),
+                "Ordre_Affichage": int(ag.get("Ordre_Affichage", 100)),
+                "Quotite_Travail": ag.get("Quotite_Travail", "100 %"),
+                "Rythme_Actif": ag.get("Rythme_Actif", "5 jours (temps plein classique)"),
+                "Jour_JOP_Actif": ag.get("Jour_JOP_Actif", ""),
+                "Demi_Jour_JOP_Actif": ag.get("Demi_Jour_JOP_Actif", ""),
+                "TP_Jours_Actif": ag.get("TP_Jours_Actif", ""),
+                "Demande_Rythme": ag.get("Rythme_Actif", "5 jours (temps plein classique)"),
+                "Statut_Validation_Rythme": "Validé",
+            }
+            agents_a_inserer.append(fiche)
+    if "Tous les agents" not in noms_existants:
+        agents_a_inserer.append({
+            "Nom": "Tous les agents",
+            "Email": "",
+            "Initiales": "TOUS",
+            "Code": "TOUS",
+            "Brigade": "",
+            "Actif": False,
+            "Est_Gestionnaire": False,
+            "Ordre_Affichage": 999,
+            "Quotite_Travail": "100 %",
+            "Rythme_Actif": "5 jours (temps plein classique)",
+            "Demande_Rythme": "5 jours (temps plein classique)",
+            "Statut_Validation_Rythme": "Validé",
+        })
+    _ajouter_enregistrements(api_url, headers, doc_id, "Agents", agents_a_inserer)
+
+    syn_existantes = {
+        rec["fields"].get("Agent") for rec in _lire_enregistrements(api_url, headers, doc_id, TABLE_SYNTHESE)
+    }
+    _ajouter_enregistrements(
+        api_url, headers, doc_id, TABLE_SYNTHESE,
+        [
+            {"Agent": ag["Nom"], "Initiales": ag.get("Initiales", ""), "Code_Agent": ag.get("Code", "")}
+            for ag in agents
+            if ag["Nom"] not in syn_existantes
+        ],
+    )
+
+    # 9. Données de démonstration optionnelles (uniquement si tables vides)
+    if inserer_demo and agents:
+        if not _lire_enregistrements(api_url, headers, doc_id, "Demandes_Periodes"):
+            premier = agents[0]["Nom"]
+            deuxieme = agents[1]["Nom"] if len(agents) > 1 else premier
+            _ajouter_enregistrements(
+                api_url, headers, doc_id, "Demandes_Periodes",
+                [
+                    {
+                        "Date_Debut": date_to_ts(annee, 2, 15),
+                        "Date_Fin": date_to_ts(annee, 2, 19),
+                        "Agent": premier,
+                        "Creneau": "Journée entière",
+                        "Motif_Conge": "CA",
+                        "Statut_Validation": "Validée",
+                        "Commentaire": "Congés d'hiver (exemple)",
+                    },
+                    {
+                        "Date_Debut": date_to_ts(annee, 3, 10),
+                        "Date_Fin": date_to_ts(annee, 3, 10),
+                        "Agent": deuxieme,
+                        "Creneau": "Journée entière",
+                        "Activite_Libre": "Formation",
+                        "Statut_Validation": "Validée",
+                        "Commentaire": "Session de démonstration",
+                    },
+                ],
+            )
+
+        if not _lire_enregistrements(api_url, headers, doc_id, "Evenements_Collectifs"):
+            types_recs = _lire_enregistrements(api_url, headers, doc_id, "Types_Evenements")
+            type_reunion = next(
+                (r["id"] for r in types_recs if r["fields"].get("Nom") == "Réunion de service"),
+                types_recs[0]["id"] if types_recs else None,
+            )
+            if type_reunion:
+                _ajouter_enregistrements(
+                    api_url, headers, doc_id, "Evenements_Collectifs",
+                    [{
+                        "Date_Debut": date_to_ts(annee, 1, 14),
+                        "Date_Fin": date_to_ts(annee, 1, 14),
+                        "Creneau": "Matin uniquement",
+                        "Type_Evenement": type_reunion,
+                        "Intitule": "Réunion de rentrée (exemple)",
+                        "Tout_Le_Service": True,
+                    }],
+                )
+
+
+def initialiser_classeur(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
+    """Point d'entrée complet : obtient/crée le document, crée les 12 tables et peuple les référentiels."""
+    if not api_url or not headers:
+        api_url, api_key = get_grist_credentials()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
+    doc_cible = obtenir_ou_creer_document(api_url, headers, doc_id=doc_id)
+    creer_tables_si_absentes(api_url, headers, doc_cible)
+    supprimer_table1_si_presente(api_url, headers, doc_cible)
+    peupler_donnees_initiales(api_url, headers, doc_cible, annee=annee)
+    print(f"Initialisation du classeur terminée (DOC_ID={doc_cible}, année={annee}).")
+    return doc_cible
+
+
+if __name__ == "__main__":
+    initialiser_classeur()

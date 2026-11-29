@@ -1,0 +1,180 @@
+# SPDX-FileCopyrightText: 2026 Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# -*- coding: utf-8 -*-
+"""
+Déploiement idempotent des 11 pages de l'espace gestionnaires dans Grist (zéro ID numérique en dur).
+
+Toutes les tables, colonnes, vues et sections sont résolues dynamiquement par leur nom.
+Les widgets gestionnaires (Lot 3) se branchent automatiquement sans modification de ce script.
+"""
+
+import requests
+
+from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials
+from configurer_vues_agents import (
+    REQUEST_TIMEOUT,
+    _resoudre_contenu_widget,
+    appliquer_layout_vue,
+    assurer_section,
+    assurer_vue_et_page,
+    construire_options_custom_builder,
+    construire_options_renderhtml,
+    resoudre_tables_et_colonnes,
+)
+
+VUE_ESPACE_GESTIONNAIRES = "🛡️ Espace Gestionnaires"
+VUE_ARBITRAGE = "⚖️ Arbitrage des congés"
+VUE_HISTORIQUE = "🗂️ Historique des saisies"
+VUE_SAISIE_TIERS = "🛠️ Saisie pour un tiers"
+VUE_EVENEMENTS = "📌 Événements et opérations"
+VUE_GESTION_AGENTS = "👥 Gestion des agents"
+VUE_SYNTHESE = "📈 Synthèse annuelle"
+VUE_PARAMETRES = "⚙️ Paramètres"
+VUE_LEGENDE_CODES = "🏷️ Légende des codes de service"
+VUE_JOURS_FERIES = "🎉 Jours fériés"
+VUE_VACANCES = "🎒 Vacances scolaires"
+
+DESC_SECTION_TYPES_EVENEMENTS = (
+    "Types d'activités et d'événements collectifs. Cocher « Compte absent » retranche l'agent "
+    "des effectifs présents (journée ou demi-journée) tout en conservant une déclaration directe "
+    "sans validation hiérarchique."
+)
+
+
+def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
+    """Déploie de manière idempotente les 11 pages de l'espace gestionnaires."""
+    if not api_url or not headers:
+        api_url, api_key = get_grist_credentials()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
+    # 1. Formules HTML hébergées par Acces_Gestionnaires
+    formule_synthese = _resoudre_contenu_widget(
+        "widgets.formule_synthese_html", "FORMULE_SYNTHESE_HTML",
+        lambda: f'return "<div>Synthèse annuelle {SERVICE_NOM} {annee}</div>"',
+    )
+    formule_accueil_ges = _resoudre_contenu_widget(
+        "widgets.formule_synthese_html", "FORMULE_ACCUEIL_GESTIONNAIRES_HTML",
+        lambda: f'return "<div>Tableau de bord gestionnaires — {SERVICE_NOM}</div>"',
+    )
+
+    requests.post(
+        f"{api_url}/docs/{doc_id}/apply",
+        headers=headers,
+        json=[
+            ["ModifyColumn", "Acces_Gestionnaires", "Synthese_Html", {"isFormula": True, "formula": formule_synthese}],
+            ["ModifyColumn", "Acces_Gestionnaires", "Accueil_Gestionnaires_HTML", {"isFormula": True, "formula": formule_accueil_ges}],
+        ],
+        timeout=REQUEST_TIMEOUT,
+    ).raise_for_status()
+
+    tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
+    t_ges = tables_ref["Acces_Gestionnaires"]
+    t_ev = tables_ref["Evenements_Collectifs"]
+    t_params = tables_ref["Parametres"]
+    t_types = tables_ref["Types_Evenements"]
+    t_codes = tables_ref["Referentiel_Codes"]
+    t_feries = tables_ref["Jours_Feries"]
+    t_vacances = tables_ref["Vacances_Scolaires"]
+
+    # 2. Widgets interactifs gestionnaires (avec repli propre avant Lot 3)
+    html_arbitrage = _resoudre_contenu_widget(
+        "widgets.arbitrage_conges_html", "generer_widget_arbitrage_conges",
+        lambda: "<!doctype html><html><body><h1>Arbitrage des congés</h1></body></html>",
+    )
+    html_historique = _resoudre_contenu_widget(
+        "widgets.historique_gestionnaires_html", "generer_widget_historique_gestionnaires",
+        lambda: "<!doctype html><html><body><h1>Historique des saisies</h1></body></html>",
+    )
+    html_tiers = _resoudre_contenu_widget(
+        "widgets.formulaire_html", "generer_widget_formulaire_tiers",
+        lambda: "<!doctype html><html><body><h1>Saisie pour un tiers</h1></body></html>",
+    )
+    html_evenement = _resoudre_contenu_widget(
+        "widgets.formulaire_html", "generer_widget_formulaire_evenement",
+        lambda: "<!doctype html><html><body><h1>Enregistrer un événement collectif</h1></body></html>",
+    )
+    html_gestion_agents = _resoudre_contenu_widget(
+        "widgets.gestion_agents_html", "generer_widget_gestion_agents",
+        lambda: "<!doctype html><html><body><h1>Gestion des agents</h1></body></html>",
+    )
+
+    resultats = {}
+
+    # Page 7 : Espace Gestionnaires (parent)
+    v_acc = assurer_vue_et_page(api_url, headers, doc_id, VUE_ESPACE_GESTIONNAIRES, page_pos=5.0, indentation=0)
+    s_acc = assurer_section(
+        api_url, headers, doc_id, v_acc, t_ges, "custom", "🛡️ Tableau de bord gestionnaires",
+        options=construire_options_renderhtml(cols_ref[("Acces_Gestionnaires", "Accueil_Gestionnaires_HTML")]),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_acc, {"children": [{"size": 100, "leaf": s_acc}], "collapsed": []})
+    resultats[VUE_ESPACE_GESTIONNAIRES] = {"view_id": v_acc, "section_ids": [s_acc]}
+
+    # Pages 8 à 10 et 12 : Widgets pleine page adossés à Acces_Gestionnaires
+    for nom_vue, pos, titre_sec, html_code in (
+        (VUE_ARBITRAGE, 5.1, VUE_ARBITRAGE, html_arbitrage),
+        (VUE_HISTORIQUE, 5.2, VUE_HISTORIQUE, html_historique),
+        (VUE_SAISIE_TIERS, 5.3, "Formulaire de saisie pour un tiers", html_tiers),
+        (VUE_GESTION_AGENTS, 5.5, VUE_GESTION_AGENTS, html_gestion_agents),
+    ):
+        vid = assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos=pos, indentation=1)
+        sid = assurer_section(
+            api_url, headers, doc_id, vid, t_ges, "custom", titre_sec,
+            options=construire_options_custom_builder(html_code, access="full"),
+        )
+        appliquer_layout_vue(api_url, headers, doc_id, vid, {"children": [{"size": 100, "leaf": sid}], "collapsed": []})
+        resultats[nom_vue] = {"view_id": vid, "section_ids": [sid]}
+
+    # Page 11 : Événements et opérations (grille + formulaire)
+    v_ev = assurer_vue_et_page(api_url, headers, doc_id, VUE_EVENEMENTS, page_pos=5.4, indentation=1)
+    s_ev_tbl = assurer_section(
+        api_url, headers, doc_id, v_ev, t_ev, "record", "📋 Récapitulatif annuel des événements et opérations",
+    )
+    s_ev_form = assurer_section(
+        api_url, headers, doc_id, v_ev, t_ev, "custom", "Enregistrer un événement ou une opération",
+        options=construire_options_custom_builder(html_evenement, access="full"),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_ev, {
+        "children": [{"type": "hsplit", "children": [{"size": 60, "leaf": s_ev_tbl}, {"size": 40, "leaf": s_ev_form}]}],
+        "collapsed": [],
+    })
+    resultats[VUE_EVENEMENTS] = {"view_id": v_ev, "section_ids": [s_ev_tbl, s_ev_form]}
+
+    # Page 13 : Synthèse annuelle (RenderHTML)
+    v_syn = assurer_vue_et_page(api_url, headers, doc_id, VUE_SYNTHESE, page_pos=5.6, indentation=1)
+    s_syn = assurer_section(
+        api_url, headers, doc_id, v_syn, t_ges, "custom", VUE_SYNTHESE,
+        options=construire_options_renderhtml(cols_ref[("Acces_Gestionnaires", "Synthese_Html")]),
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_syn, {"children": [{"size": 100, "leaf": s_syn}], "collapsed": []})
+    resultats[VUE_SYNTHESE] = {"view_id": v_syn, "section_ids": [s_syn]}
+
+    # Page 14 : Paramètres (Seuils d'effectifs + Types d'événements avec Compte_Absent)
+    v_par = assurer_vue_et_page(api_url, headers, doc_id, VUE_PARAMETRES, page_pos=5.7, indentation=1)
+    s_par = assurer_section(api_url, headers, doc_id, v_par, t_params, "record", "Seuils d'effectifs de sécurité")
+    s_types = assurer_section(
+        api_url, headers, doc_id, v_par, t_types, "record", "Types d'événements et opérations",
+        description=DESC_SECTION_TYPES_EVENEMENTS,
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_par, {
+        "children": [{"type": "vsplit", "children": [{"size": 45, "leaf": s_par}, {"size": 55, "leaf": s_types}]}],
+        "collapsed": [],
+    })
+    resultats[VUE_PARAMETRES] = {"view_id": v_par, "section_ids": [s_par, s_types]}
+
+    # Pages 15 à 17 : Référentiels natifs (Légende des codes, Jours fériés, Vacances scolaires)
+    for nom_vue, pos, table_ref in (
+        (VUE_LEGENDE_CODES, 5.8, t_codes),
+        (VUE_JOURS_FERIES, 5.9, t_feries),
+        (VUE_VACANCES, 6.0, t_vacances),
+    ):
+        vid = assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos=pos, indentation=1)
+        sid = assurer_section(api_url, headers, doc_id, vid, table_ref, "record", nom_vue)
+        appliquer_layout_vue(api_url, headers, doc_id, vid, {"children": [{"size": 100, "leaf": sid}], "collapsed": []})
+        resultats[nom_vue] = {"view_id": vid, "section_ids": [sid]}
+
+    print(f"Vues gestionnaires déployées avec succès ({len(resultats)} pages).")
+    return resultats
+
+
+if __name__ == "__main__":
+    configurer_vues_gestionnaires()

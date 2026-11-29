@@ -1,0 +1,23 @@
+grist-planning-partage
+Copyright (C) 2026 Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>
+
+Ce logiciel est distribué sous licence GNU General Public License, version 3
+ou ultérieure (SPDX-License-Identifier: GPL-3.0-or-later). Le texte intégral
+de la licence figure dans le fichier LICENSE à la racine du dépôt.
+
+Clause additionnelle au titre de la section 7(b) de la GNU GPL v3
+-----------------------------------------------------------------
+Conformément à la section 7(b) de la GNU General Public License version 3,
+toute redistribution ou diffusion d'une version originale ou modifiée de ce
+logiciel (sous forme de code source, de scripts déployés dans Grist ou
+d'exécutables compilés) doit préserver de manière raisonnable et intacte :
+
+1. Le présent fichier NOTICE et les mentions de droit d'auteur et d'attribution
+   de l'auteur initial (Aguirre MAURIN <aguirre.maurin@ofb.gouv.fr>) ;
+2. Les en-têtes SPDX présents dans les fichiers sources métier ;
+3. La mention d'attribution affichée dans la documentation (README.md) ainsi
+   que la ligne d'attribution en pied de page de l'interface « Aide et légende »
+   (« Planning partagé — Aguirre MAURIN — Licence GNU GPL v3 »).
+
+Les versions modifiées doivent indiquer clairement leur nature modifiée sans
+altérer ni supprimer l'attribution de l'auteur initial.

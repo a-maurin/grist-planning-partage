@@ -1,0 +1,18 @@
+Export du planning partagé (version portable Windows)
+
+Ce dossier autonome fonctionne sur tout poste Windows (64 bits) sans droits administrateur et sans Python installé.
+
+1. Extraire tout le dossier avant utilisation
+Faites un clic droit sur le fichier Export_Planning_partage_portable.zip puis choisissez « Extraire tout... » vers votre dossier Documents.
+Ne lancez pas le programme directement depuis l'archive compressée et ne déplacez pas Export_Planning_partage.exe hors de son dossier extrait (créez un raccourci si vous souhaitez y accéder depuis le Bureau).
+
+2. Franchir l'alerte de sécurité Windows au premier lancement
+Double-cliquez sur Export_Planning_partage.exe.
+Si Windows affiche l'écran « Windows a protégé votre ordinateur » (SmartScreen), cliquez sur « Informations complémentaires » puis sur « Exécuter quand même ».
+
+3. Renseigner votre clé API Grist personnelle
+Au premier lancement, une fenêtre vous invite à vérifier l'adresse Grist et l'identifiant du document, puis à coller votre clé API Grist personnelle.
+Cliquez sur le bouton « Ouvrir mon profil Grist dans le navigateur » pour récupérer votre clé dans la rubrique « Clé API » de votre profil.
+Si vous utilisez un poste partagé, décochez l'option « Mémoriser ma clé API sur ce poste » avant de valider.
+
+Aux lancements suivants, le classeur Excel du planning partagé est généré à côté du programme (ou dans votre Bureau / Documents si le dossier est en lecture seule) et s'ouvre automatiquement dans Excel.

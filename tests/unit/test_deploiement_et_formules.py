@@ -1,0 +1,470 @@
+# -*- coding: utf-8 -*-
+"""
+Tests unitaires hors ligne du Lot 2 : calendrier, formules multi-sites,
+Compte_Absent, vues dynamiques, ACL et orchestration idempotente de déploiement.
+"""
+
+import datetime
+import json
+import os
+import re
+import sys
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+import configurer_colonnes as cc
+import configurer_droits_planning as cdp
+import configurer_vues_agents as cva
+import configurer_vues_gestionnaires as cvg
+import creer_planning_partage as cpp
+import deployer_planning as dp
+
+
+# ==================== HELPERS D'ÉVALUATION DE FORMULES GRIST ====================
+
+class _FakeTable:
+    def __init__(self, rows):
+        self.all = list(rows)
+
+    def lookupRecords(self, **kwargs):
+        order_by = kwargs.pop("order_by", None)
+        kwargs.pop("sort_by", None)
+        res = []
+        for row in self.all:
+            if all(getattr(row, k, None) == v for k, v in kwargs.items()):
+                res.append(row)
+        if order_by == "-id":
+            res.sort(key=lambda r: getattr(r, "id", 0), reverse=True)
+        return res
+
+    def lookupOne(self, **kwargs):
+        found = self.lookupRecords(**kwargs)
+        return found[0] if found else None
+
+
+def _eval_grist_formula(formula_src, rec_fields, env_tables):
+    """Exécute une formule Python Grist (syntaxe $Colonne) dans un environnement simulé."""
+    code = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", r"rec.\1", formula_src)
+    indented = "\n".join("    " + line for line in code.splitlines())
+    wrapped = f"def _grist_fn(rec):\n{indented}\n"
+    ns = dict(env_tables)
+    exec(wrapped, ns)
+    rec = SimpleNamespace(**rec_fields)
+    return ns["_grist_fn"](rec)
+
+
+# ==================== 1. JOURS FÉRIÉS ET VACANCES SCOLAIRES ====================
+
+@pytest.mark.parametrize("annee,paques_attendue,nb_jours", [
+    (2026, datetime.date(2026, 4, 5), 365),
+    (2027, datetime.date(2027, 3, 28), 365),
+    (2028, datetime.date(2028, 4, 16), 366),
+    (2030, datetime.date(2030, 4, 21), 365),
+])
+def test_jours_feries_et_dates_multi_annees(annee, paques_attendue, nb_jours):
+    assert cpp.calculer_paques(annee) == paques_attendue
+    feries = cpp.calculer_jours_feries(annee)
+    assert len(feries) == 11
+    dates_feries = [f["date_obj"] for f in feries]
+    assert dates_feries == sorted(dates_feries)
+    assert (paques_attendue + datetime.timedelta(days=1)) in dates_feries
+    assert (paques_attendue + datetime.timedelta(days=39)) in dates_feries
+    assert (paques_attendue + datetime.timedelta(days=50)) in dates_feries
+    assert len(cpp.generer_dates_annee(annee)) == nb_jours
+
+
+@pytest.mark.parametrize("annee", [2026, 2027, 2028])
+@pytest.mark.parametrize("zone", ["Zone A", "Zone B", "Zone C"])
+def test_vacances_scolaires_zones_abc_2026_2028(annee, zone):
+    vacances = cpp.obtenir_vacances_scolaires(annee, zone)
+    assert len(vacances) == 7
+    for plage in vacances:
+        assert plage["Zone"] == zone
+        assert plage["Annee"] == annee
+        assert plage["Date_Debut"] <= plage["Date_Fin"]
+
+
+def test_vacances_scolaires_repli_hors_plage_et_zone_vide():
+    assert cpp.obtenir_vacances_scolaires(2030, "Zone A") == []
+    assert cpp.obtenir_vacances_scolaires(2027, "") == []
+    assert cpp.obtenir_vacances_scolaires(2027, None) == []
+
+
+# ==================== 2. FORMULES MULTI-SITES ET COMPTE_ABSENT ====================
+
+def _base_tables_eval(agents, demandes=None, evenements=None, types_ev=None, parametres=None):
+    types_ev = types_ev or [
+        SimpleNamespace(id=1, Nom="Formation", Compte_Absent=False),
+        SimpleNamespace(id=2, Nom="Réunion de service", Compte_Absent=False),
+    ]
+    ref_codes = []
+    for code, lib, cat, col, desc in cpp.REFERENTIEL_CODES_INITIAUX:
+        rec_c = {"Code": code, "Libelle": lib, "Categorie": cat, "Couleur": col, "Description": desc}
+        ca_val = _eval_grist_formula(
+            cc.FORMULE_REFERENTIEL_COMPTE_ABSENT,
+            rec_c,
+            {"Types_Evenements": _FakeTable(types_ev)},
+        )
+        ref_codes.append(SimpleNamespace(**rec_c, Compte_Absent=ca_val))
+
+    return {
+        "Agents": _FakeTable(agents),
+        "Demandes_Periodes": _FakeTable(demandes or []),
+        "Evenements_Collectifs": _FakeTable(evenements or []),
+        "Types_Evenements": _FakeTable(types_ev),
+        "Referentiel_Codes": _FakeTable(ref_codes),
+        "Parametres": _FakeTable(parametres or [
+            SimpleNamespace(Cle="seuil_effectif_global", Valeur=4),
+            SimpleNamespace(Cle="seuil_permanence_we", Valeur=2),
+            SimpleNamespace(Cle="seuil_effectif_site_site_nord", Valeur=2),
+            SimpleNamespace(Cle="seuil_effectif_site_site_sud", Valeur=2),
+        ]),
+    }
+
+
+def test_etat_agents_et_preservation_jop_et_tp():
+    mercredi = datetime.date(2027, 3, 10)  # Mercredi
+    agents = [
+        SimpleNamespace(
+            Code="A1", Nom="Alice MARTIN", Actif=True, Brigade="Site Nord",
+            Rythme_Actif="4 jours (1 repos par semaine)", Jour_JOP_Actif="Mercredi",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+        SimpleNamespace(
+            Code="A2", Nom="Bob DUPONT", Actif=True, Brigade="Site Sud",
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="80 %", TP_Jours_Actif='["Mercredi_M"]',
+        ),
+    ]
+    demandes = [
+        SimpleNamespace(
+            id=1, Code_Agent="A1", Est_Valide=True, Date_Debut=datetime.date(2027, 3, 8),
+            Date_Fin=datetime.date(2027, 3, 12), Creneau="Journée entière",
+            Motif="CA", Inclure_WE_Feries=False,
+        ),
+        SimpleNamespace(
+            id=2, Code_Agent="A2", Est_Valide=True, Date_Debut=datetime.date(2027, 3, 8),
+            Date_Fin=datetime.date(2027, 3, 12), Creneau="Journée entière",
+            Motif="CA", Inclure_WE_Feries=False,
+        ),
+    ]
+    env = _base_tables_eval(agents, demandes=demandes)
+    etat = json.loads(_eval_grist_formula(
+        cc.FORMULE_ETAT_AGENTS,
+        {"Date": mercredi, "Est_Ferie": False, "Jour": "Mercredi"},
+        env,
+    ))
+    assert etat["A1"] == ["JOP", "JOP"]
+    assert etat["A2"] == ["1/2 TP", "1/2 CA"]
+
+
+@pytest.mark.parametrize("sites_agents,attendu", [
+    (["", ""], {}),
+    (["Site Unique", "Site Unique"], {"Site Unique": 2}),
+    (["Site Nord", "Site Sud"], {"Site Nord": 1, "Site Sud": 1}),
+])
+def test_effectifs_par_site_zero_un_et_n_sites(sites_agents, attendu):
+    jour = datetime.date(2027, 4, 6)
+    agents = [
+        SimpleNamespace(
+            Code=f"A{i+1}", Nom=f"Agent {i+1}", Actif=True, Brigade=site,
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        )
+        for i, site in enumerate(sites_agents)
+    ]
+    env = _base_tables_eval(agents)
+    etat_json = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": jour, "Est_Ferie": False, "Jour": "Mardi"}, env)
+    eff_glob = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS, {"Date": jour, "Etat_Agents": etat_json}, env)
+    eff_sites = json.loads(_eval_grist_formula(cc.FORMULE_EFFECTIFS_PAR_SITE, {"Date": jour, "Etat_Agents": etat_json}, env))
+
+    assert eff_glob == len(agents)
+    assert eff_sites == attendu
+
+
+def test_compte_absent_individuel_demi_journee_et_collectif():
+    jour = datetime.date(2027, 4, 7)
+    agents = [
+        SimpleNamespace(
+            Code="A1", Nom="Alice MARTIN", Actif=True, Brigade="Site Nord",
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+        SimpleNamespace(
+            Code="A2", Nom="Bob DUPONT", Actif=True, Brigade="Site Nord",
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+        SimpleNamespace(
+            Code="A3", Nom="Claire BERNARD", Actif=True, Brigade="Site Sud",
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+    ]
+    demandes = [
+        SimpleNamespace(
+            id=1, Code_Agent="A1", Est_Valide=True, Date_Debut=jour, Date_Fin=jour,
+            Creneau="Journée entière", Motif="FORM", Inclure_WE_Feries=False,
+        ),
+        SimpleNamespace(
+            id=2, Code_Agent="A2", Est_Valide=True, Date_Debut=jour, Date_Fin=jour,
+            Creneau="Matin uniquement", Motif="1/2 FORM", Inclure_WE_Feries=False,
+        ),
+    ]
+    te_form_off = SimpleNamespace(id=1, Nom="Formation", Compte_Absent=False)
+    te_reu_off = SimpleNamespace(id=2, Nom="Réunion de service", Compte_Absent=False)
+    ev_collectif = SimpleNamespace(
+        id=1, Date_Debut=jour, Date_Fin=jour, Creneau="Après-midi uniquement",
+        Type_Evenement=te_reu_off, Intitule="Point équipe", Tout_Le_Service=False,
+        Agents_Concernes=["Claire BERNARD"],
+    )
+
+    # 1. Compte_Absent décoché partout -> les 3 agents sont comptés présents
+    env_off = _base_tables_eval(agents, demandes=demandes, evenements=[ev_collectif], types_ev=[te_form_off, te_reu_off])
+    etat_off = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": jour, "Est_Ferie": False, "Jour": "Mercredi"}, env_off)
+    assert _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS, {"Date": jour, "Etat_Agents": etat_off}, env_off) == 3.0
+
+    # 2. Compte_Absent coché sur Formation et Réunion de service -> A1 (-1.0), A2 (-0.5), A3 (-0.5) => 1.0 présent
+    te_form_on = SimpleNamespace(id=1, Nom="Formation", Compte_Absent=True)
+    te_reu_on = SimpleNamespace(id=2, Nom="Réunion de service", Compte_Absent=True)
+    ev_collectif_on = SimpleNamespace(
+        id=1, Date_Debut=jour, Date_Fin=jour, Creneau="Après-midi uniquement",
+        Type_Evenement=te_reu_on, Intitule="Point équipe", Tout_Le_Service=False,
+        Agents_Concernes=["Claire BERNARD"],
+    )
+    env_on = _base_tables_eval(agents, demandes=demandes, evenements=[ev_collectif_on], types_ev=[te_form_on, te_reu_on])
+    etat_on = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": jour, "Est_Ferie": False, "Jour": "Mercredi"}, env_on)
+    eff_glob = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS, {"Date": jour, "Etat_Agents": etat_on}, env_on)
+    eff_sites = json.loads(_eval_grist_formula(cc.FORMULE_EFFECTIFS_PAR_SITE, {"Date": jour, "Etat_Agents": etat_on}, env_on))
+    alerte = _eval_grist_formula(
+        cc.FORMULE_ALERTE_EFFECTIFS,
+        {"Date": jour, "Est_Ferie": False, "Effectifs_Presents": eff_glob, "Effectifs_Par_Site": json.dumps(eff_sites)},
+        env_on,
+    )
+
+    assert eff_glob == 1.0
+    assert eff_sites == {"Site Nord": 0.5, "Site Sud": 0.5}
+    assert "Effectif faible" in alerte
+    assert "Site Nord" in alerte
+    assert "Site Sud" in alerte
+
+
+def test_formule_helper_compteurs_lit_planning_etat_agents():
+    planning_rows = [
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["CA", "CA"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["1/2 FORM", "JTEL"]})),
+    ]
+    res = json.loads(_eval_grist_formula(
+        cc.FORMULE_HELPER_COMPTEURS,
+        {"Code_Agent": "AM"},
+        {"Planning": _FakeTable(planning_rows)},
+    ))
+    assert res["CA"] == 1
+    assert res["FORM"] == 0.5
+    assert res["JTEL"] == 0.5
+
+
+# ==================== 3. SIMULATION COMPLÈTE GRIST (IDEMPOTENCE + ZÉRO ID EN DUR) ====================
+
+class _MockGristServer:
+    """Serveur Grist en mémoire minimal simulant un document vierge ne contenant que Table1."""
+
+    def __init__(self, doc_id="DOC_TEST_VIERGE"):
+        self.doc_id = doc_id
+        self.timeouts = []
+        self.tables = {"Table1": {"id": 1, "cols": {"A": 1}, "records": []}}
+        self.next_table_id = 2
+        self.next_col_id = 10
+        self.next_rec_id = 100
+        self.meta = {
+            "_grist_Views": [],
+            "_grist_Pages": [],
+            "_grist_Views_section": [],
+            "_grist_ACLResources": [{"id": 1, "fields": {"tableId": "*", "colIds": "*"}}],
+            "_grist_ACLRules": [{"id": 1, "fields": {"resource": 1, "rulePos": 0.1, "userAttributes": ""}}],
+        }
+        self.actions_log = []
+
+    def _resp(self, payload, status=200):
+        m = MagicMock()
+        m.status_code = status
+        m.json.return_value = payload
+        m.raise_for_status.return_value = None
+        return m
+
+    def _meta_tables_records(self):
+        return [{"id": t["id"], "fields": {"tableId": name}} for name, t in self.tables.items()]
+
+    def _meta_cols_records(self):
+        recs = []
+        for t in self.tables.values():
+            for col_id, col_ref in t["cols"].items():
+                recs.append({"id": col_ref, "fields": {"parentId": t["id"], "colId": col_id}})
+        return recs
+
+    def get(self, url, headers=None, timeout=None, **kwargs):
+        self.timeouts.append(timeout)
+        if url.endswith("/tables"):
+            return self._resp({"tables": [{"id": name} for name in self.tables]})
+        m_cols = re.search(r"/tables/([^/]+)/columns$", url)
+        if m_cols:
+            tname = m_cols.group(1)
+            cols = [{"id": cid, "fields": {"colRef": cref}} for cid, cref in self.tables[tname]["cols"].items()]
+            return self._resp({"columns": cols})
+        m_recs = re.search(r"/tables/([^/]+)/records$", url)
+        if m_recs:
+            tname = m_recs.group(1)
+            if tname == "_grist_Tables":
+                return self._resp({"records": self._meta_tables_records()})
+            if tname == "_grist_Tables_column":
+                return self._resp({"records": self._meta_cols_records()})
+            if tname in self.meta:
+                return self._resp({"records": list(self.meta[tname])})
+            return self._resp({"records": list(self.tables[tname]["records"])})
+        raise AssertionError(f"GET non géré : {url}")
+
+    def post(self, url, headers=None, json=None, timeout=None, **kwargs):
+        self.timeouts.append(timeout)
+        if url.endswith("/tables"):
+            for spec in json.get("tables", []):
+                tid = self.next_table_id
+                self.next_table_id += 1
+                cols = {}
+                for c in spec.get("columns", []):
+                    cols[c["id"]] = self.next_col_id
+                    self.next_col_id += 1
+                self.tables[spec["id"]] = {"id": tid, "cols": cols, "records": []}
+            return self._resp({"tables": [{"id": s["id"]} for s in json.get("tables", [])]})
+
+        if url.endswith("/apply"):
+            for act in json:
+                self.actions_log.append(act)
+                if act[0] == "RemoveTable":
+                    self.tables.pop(act[1], None)
+                elif act[0] == "AddColumn":
+                    self.tables[act[1]]["cols"][act[2]] = self.next_col_id
+                    self.next_col_id += 1
+            return self._resp({"retValues": [None for _ in json]})
+
+        m_del = re.search(r"/tables/([^/]+)/data/delete$", url)
+        if m_del:
+            tname = m_del.group(1)
+            ids_set = set(json or [])
+            if tname in self.meta:
+                self.meta[tname] = [r for r in self.meta[tname] if r["id"] not in ids_set]
+            return self._resp(None)
+
+        m_recs = re.search(r"/tables/([^/]+)/records$", url)
+        if m_recs:
+            tname = m_recs.group(1)
+            created = []
+            for rec in json.get("records", []):
+                rid = self.next_rec_id
+                self.next_rec_id += 1
+                obj = {"id": rid, "fields": dict(rec.get("fields", {}))}
+                if tname in self.meta:
+                    self.meta[tname].append(obj)
+                else:
+                    self.tables[tname]["records"].append(obj)
+                created.append({"id": rid})
+            return self._resp({"records": created})
+
+        raise AssertionError(f"POST non géré : {url}")
+
+    def patch(self, url, headers=None, json=None, timeout=None, **kwargs):
+        self.timeouts.append(timeout)
+        m_recs = re.search(r"/tables/([^/]+)/records$", url)
+        if m_recs:
+            tname = m_recs.group(1)
+            target = self.meta[tname] if tname in self.meta else self.tables[tname]["records"]
+            for upd in json.get("records", []):
+                for item in target:
+                    if item["id"] == upd["id"]:
+                        item["fields"].update(upd.get("fields", {}))
+            return self._resp(None)
+        raise AssertionError(f"PATCH non géré : {url}")
+
+
+def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_path):
+    server = _MockGristServer("DOC_TEST_VIERGE")
+    monkeypatch.setattr("requests.get", server.get)
+    monkeypatch.setattr("requests.post", server.post)
+    monkeypatch.setattr("requests.patch", server.patch)
+    monkeypatch.setattr(dp, "get_grist_credentials", lambda: ("https://grist.exemple.fr/api", "fake-key"))
+    monkeypatch.setattr(cdp, "DOSSIER_SAUVEGARDES", str(tmp_path / "sauvegardes_acl"))
+
+    # Exécution 1 sur document vierge (Table1 présente)
+    res1 = dp.deployer_planning(doc_id="DOC_TEST_VIERGE", annee=2027, skip_acl=False)
+    assert res1["doc_id"] == "DOC_TEST_VIERGE"
+    assert "Table1" not in server.tables
+    assert set(cpp.TABLES_METIER).issubset(set(server.tables.keys()))
+    assert len(server.tables["Planning"]["records"]) == 365
+    assert len(server.tables["Jours_Feries"]["records"]) == 11
+    assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
+    assert len(server.meta["_grist_Views"]) == 17
+    assert len(server.meta["_grist_Pages"]) == 17
+    assert os.path.isfile(res1["acl"]["sauvegarde"])
+
+    # Vérification stricte : tous les appels HTTP ont un timeout explicite et aucune règle ACL n'a de courriel en dur
+    assert all(t == 20 for t in server.timeouts)
+    for regle in server.meta["_grist_ACLRules"]:
+        assert "@" not in str(regle["fields"].get("aclFormula", ""))
+
+    nb_vues_1 = len(server.meta["_grist_Views"])
+    nb_pages_1 = len(server.meta["_grist_Pages"])
+    nb_sections_1 = len(server.meta["_grist_Views_section"])
+    nb_params_1 = len(server.tables["Parametres"]["records"])
+    nb_agents_1 = len(server.tables["Agents"]["records"])
+
+    # Exécution 2 sur le même document : strictement idempotente (aucun doublon)
+    dp.deployer_planning(doc_id="DOC_TEST_VIERGE", annee=2027, skip_acl=False)
+    assert len(server.meta["_grist_Views"]) == nb_vues_1
+    assert len(server.meta["_grist_Pages"]) == nb_pages_1
+    assert len(server.meta["_grist_Views_section"]) == nb_sections_1
+    assert len(server.tables["Parametres"]["records"]) == nb_params_1
+    assert len(server.tables["Agents"]["records"]) == nb_agents_1
+
+
+def test_sauvegarde_et_restauration_acl(monkeypatch, tmp_path):
+    server = _MockGristServer("DOC_ACL")
+    monkeypatch.setattr("requests.get", server.get)
+    monkeypatch.setattr("requests.post", server.post)
+    monkeypatch.setattr("requests.patch", server.patch)
+
+    dossier = str(tmp_path / "acl_backups")
+    res = cdp.configurer_droits_planning(
+        api_url="https://grist.exemple.fr/api",
+        headers={"Authorization": "Bearer fake"},
+        doc_id="DOC_ACL",
+        annee=2028,
+        dossier_sauvegardes=dossier,
+    )
+    assert res["nb_regles"] > 20
+    assert os.path.isfile(res["sauvegarde"])
+
+    # Vérification que les bornes d'année 2028 sont bien calculées dynamiquement
+    ts_2028 = str(cpp.date_to_ts(2028, 1, 1))
+    ts_2029 = str(cpp.date_to_ts(2029, 1, 1))
+    assert any(ts_2028 in str(r["fields"].get("aclFormula", "")) and ts_2029 in str(r["fields"].get("aclFormula", "")) for r in server.meta["_grist_ACLRules"])
+
+    # Sauvegarde après déploiement puis restauration
+    chemin_post = cdp.sauvegarder_regles(
+        "https://grist.exemple.fr/api", {"Authorization": "Bearer fake"}, doc_id="DOC_ACL", dossier=dossier
+    )
+    nb_avant = len(server.meta["_grist_ACLRules"])
+    cdp.restaurer_regles(
+        "https://grist.exemple.fr/api", {"Authorization": "Bearer fake"}, chemin_post, doc_id="DOC_ACL"
+    )
+    assert len(server.meta["_grist_ACLRules"]) == nb_avant
