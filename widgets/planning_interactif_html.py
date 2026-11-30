@@ -19,6 +19,8 @@ from widgets.formulaire_html import (
     DEMANDE_TILE_COLORS,
     FORM_COMPACT_CSS,
     MOTIFS_CONGES_OPTIONS,
+    MOTIFS_NECESSITANT_VALIDATION,
+    WE_FERIES_NECESSITANT_VALIDATION,
     _construire_options_types,
     _construire_tuiles_activites,
     _construire_tuiles_conges,
@@ -1187,6 +1189,8 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
     cfg_json = json.dumps({
         "fallbackAgents": agents,
         "congesValidation": CONGES_NECESSITANT_VALIDATION,
+        "weFeriesValidation": WE_FERIES_NECESSITANT_VALIDATION,
+        "motifsValidation": MOTIFS_NECESSITANT_VALIDATION,
         "caseVideCode": CASE_VIDE_CODE,
         "defaultTypesEvenements": DEFAULT_TYPES_EVENEMENTS,
         "tileColors": DEMANDE_TILE_COLORS,
@@ -1995,7 +1999,12 @@ __COMMON_JS_HELPERS__
 
   function isCongesRowRecord(r) {
     const norm = normalizeMotifCode(r.Motif || r.Motif_Conge || r.Activite_Libre);
-    return Boolean(r.Type_Demande === "Congé" || (r.Motif_Conge && CFG.congesValidation.includes(norm)));
+    const validationList = CFG.motifsValidation || CFG.congesValidation;
+    return Boolean(
+      r.Type_Demande === "Congé"
+      || r.Type_Demande === "WE / Férié"
+      || (norm && validationList.includes(norm))
+    );
   }
 
   function getDemandsForPeriod(agent, debDay, finDay) {
@@ -2867,6 +2876,12 @@ __COMMON_JS_HELPERS__
   function computeStatusLabel(motifConge, activiteLibre) {
     const val = normalizeMotifCode(motifConge) || normalizeMotifCode(activiteLibre);
     if (!val) return "En attente";
+    const weList = CFG.weFeriesValidation || [];
+    if (weList.includes(val)) {
+      return agentCtx.isManager
+        ? "Validée automatiquement (saisie gestionnaire)"
+        : "En attente d'arbitrage";
+    }
     if (!CFG.congesValidation.includes(val)) return "Validée automatiquement";
     return agentCtx.validationCongesActive === false
       ? "Validée automatiquement (saisie prévisionnelle)"
@@ -3889,7 +3904,8 @@ __COMMON_JS_HELPERS__
           Commentaire: commentaire,
         };
         const wasConge = isCongesRowRecord(editingRow);
-        const isNowConge = Boolean(normMotif && CFG.congesValidation.includes(normMotif));
+        const validationList = CFG.motifsValidation || CFG.congesValidation;
+        const isNowConge = Boolean(normMotif && validationList.includes(normMotif));
         let editActions;
         if (wasConge !== isNowConge) {
           const cloned = Object.assign({ Agent: editingRow.Agent }, commonFields);

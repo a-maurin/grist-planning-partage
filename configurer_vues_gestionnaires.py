@@ -25,7 +25,8 @@ from configurer_vues_agents import (
 )
 
 VUE_ESPACE_GESTIONNAIRES = "🛡️ Espace Gestionnaires"
-VUE_ARBITRAGE = "⚖️ Arbitrage des congés"
+VUE_ARBITRAGE = "\u2696\ufe0f Arbitrages"
+ANCIENS_NOMS_ARBITRAGE = ("\u2696\ufe0f Arbitrage des congés", "⚖ Arbitrage des congés")
 VUE_HISTORIQUE = "🗂️ Historique des saisies"
 VUE_SAISIE_TIERS = "🛠️ Saisie pour un tiers"
 VUE_EVENEMENTS = "📌 Événements et opérations"
@@ -82,7 +83,7 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
     # 2. Widgets interactifs gestionnaires (avec repli propre avant Lot 3)
     html_arbitrage = _resoudre_contenu_widget(
         "widgets.arbitrage_conges_html", "generer_widget_arbitrage_conges",
-        lambda: "<!doctype html><html><body><h1>Arbitrage des congés</h1></body></html>",
+        lambda: "<!doctype html><html><body><h1>Arbitrages</h1></body></html>",
     )
     html_historique = _resoudre_contenu_widget(
         "widgets.historique_gestionnaires_html", "generer_widget_historique_gestionnaires",
@@ -113,13 +114,15 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
     resultats[VUE_ESPACE_GESTIONNAIRES] = {"view_id": v_acc, "section_ids": [s_acc]}
 
     # Pages 8 à 10 et 12 : Widgets pleine page adossés à Acces_Gestionnaires
-    for nom_vue, pos, titre_sec, html_code in (
-        (VUE_ARBITRAGE, 5.1, VUE_ARBITRAGE, html_arbitrage),
-        (VUE_HISTORIQUE, 5.2, VUE_HISTORIQUE, html_historique),
-        (VUE_SAISIE_TIERS, 5.3, "Formulaire de saisie pour un tiers", html_tiers),
-        (VUE_GESTION_AGENTS, 5.5, VUE_GESTION_AGENTS, html_gestion_agents),
+    for nom_vue, pos, titre_sec, html_code, anciens in (
+        (VUE_ARBITRAGE, 5.1, VUE_ARBITRAGE, html_arbitrage, ANCIENS_NOMS_ARBITRAGE),
+        (VUE_HISTORIQUE, 5.2, VUE_HISTORIQUE, html_historique, None),
+        (VUE_SAISIE_TIERS, 5.3, "Formulaire de saisie pour un tiers", html_tiers, None),
+        (VUE_GESTION_AGENTS, 5.5, VUE_GESTION_AGENTS, html_gestion_agents, None),
     ):
-        vid = assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos=pos, indentation=1)
+        vid = assurer_vue_et_page(
+            api_url, headers, doc_id, nom_vue, page_pos=pos, indentation=1, anciens_noms=anciens,
+        )
         sid = assurer_section(
             api_url, headers, doc_id, vid, t_ges, "custom", titre_sec,
             options=construire_options_custom_builder(html_code, access="full"),

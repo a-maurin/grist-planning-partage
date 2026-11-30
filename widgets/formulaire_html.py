@@ -41,6 +41,12 @@ CONGES_NECESSITANT_VALIDATION = [
     "CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP",
 ]
 
+WE_FERIES_NECESSITANT_VALIDATION = [
+    "ST", "DT", "JFT",
+]
+
+MOTIFS_NECESSITANT_VALIDATION = CONGES_NECESSITANT_VALIDATION + WE_FERIES_NECESSITANT_VALIDATION
+
 DEFAULT_TYPES_EVENEMENTS = [
     {"id": 1, "Nom": "Réunion de service"},
     {"id": 2, "Nom": "RCM"},
@@ -1288,6 +1294,7 @@ function creneauCovers(outerC, innerC) {
 
 function canAgentDeleteDemand(r, agentCtx) {
   const canDeletePrevisionnel = agentCtx.validationCongesActive === false
+    && r.Type_Demande !== "WE / Férié"
     && r.Statut_Validation === "Validée"
     && r.Decide_par === "Saisie prévisionnelle";
   return Boolean(
@@ -2145,6 +2152,8 @@ def generer_widget_formulaire_demande(mode="agent", agents_choices=None):
         "isTiers": is_tiers,
         "fallbackAgents": agents,
         "congesValidation": CONGES_NECESSITANT_VALIDATION,
+        "weFeriesValidation": WE_FERIES_NECESSITANT_VALIDATION,
+        "motifsValidation": MOTIFS_NECESSITANT_VALIDATION,
         "tileColors": DEMANDE_TILE_COLORS,
         "defaultActiviteColor": DEFAULT_ACTIVITE_COLOR,
     }, ensure_ascii=False)
@@ -2859,6 +2868,12 @@ __COMMON_JS_HELPERS__
   function computeStatusLabel(motifConge, activiteLibre) {
     const val = normalizeMotifCode(motifConge) || normalizeMotifCode(activiteLibre);
     if (!val) return "En attente";
+    const weList = CFG.weFeriesValidation || [];
+    if (weList.includes(val)) {
+      return agentCtx.isManager
+        ? "Validée automatiquement (saisie gestionnaire)"
+        : "En attente d'arbitrage";
+    }
     if (!CFG.congesValidation.includes(val)) return "Validée automatiquement";
     return agentCtx.validationCongesActive === false
       ? "Validée automatiquement (saisie prévisionnelle)"

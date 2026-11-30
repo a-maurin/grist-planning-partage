@@ -116,7 +116,7 @@ familles = [
     ("conges", "Congés et repos", "Congés annuels, RTT, repos de cycle ou compensateurs et jours fériés.", []),
     ("absences", "Absences autorisées, maladie et temps partiel", "Autorisations spéciales d'absence, arrêts maladie et temps partiel.", []),
     ("activites", "Télétravail, formations et activités", "Télétravail, formations, réunions et activités de service. Une activité paramétrée en « Compté absent » retranche l'agent des effectifs présents (journée ou demi-journée) tout en restant une déclaration directe sans validation hiérarchique.", []),
-    ("astreintes_we", "Astreintes et week-ends travaillés", "Samedis, dimanches ou jours fériés travaillés et périodes d'astreinte.", []),
+    ("astreintes_we", "Astreintes et week-ends travaillés", "Samedis, dimanches ou jours fériés travaillés (ST, DT, JFT : soumis à arbitrage gestionnaire y compris en période de prévisionnel) et périodes d'astreinte (ASEN, ASIE : déclaration directe hors validation).", []),
 ]
 
 for grp in groups.values():
@@ -381,7 +381,7 @@ body {{
       </div>
       <div class="guide-card">
         <h3>4. Lire les demandes en attente</h3>
-        <p>Les demandes en cours de validation s'affichent directement dans la grille avec un contour en pointillés : <span class="demo-pending">CA ?</span> pour un congé en attente (suivi de (M) ou (AM) en demi-journée) et <span class="demo-annul">Annul. ?</span> pour une demande d'annulation.</p>
+        <p>Les demandes en cours de validation (congés ainsi que week-ends et jours fériés travaillés ST, DT et JFT) s'affichent directement dans la grille avec un contour en pointillés : <span class="demo-pending">CA ?</span> ou <span class="demo-pending">ST ?</span> en attente (suivi de (M) ou (AM) en demi-journée) et <span class="demo-annul">Annul. ?</span> pour une demande d'annulation.</p>
       </div>
       <div class="guide-card">
         <h3>5. Revenir à présent (effacer une saisie)</h3>

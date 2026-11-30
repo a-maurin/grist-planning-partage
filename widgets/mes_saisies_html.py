@@ -13,6 +13,8 @@ from widgets.formulaire_html import (
     CRENEAUX_CHOICES,
     DEFAULT_AGENTS_CHOICES,
     MOTIFS_CONGES_OPTIONS,
+    MOTIFS_NECESSITANT_VALIDATION,
+    WE_FERIES_NECESSITANT_VALIDATION,
     _construire_options_types,
     construire_options_custom_widget,
 )
@@ -225,6 +227,7 @@ html, body {
 }
 .ms-b-motif { background: #e0f2fe; color: #0369a1; }
 .ms-b-type-c { background: #fef3c7; color: #92400e; }
+.ms-b-type-we { background: #d3f9d8; color: #2b8a3e; }
 .ms-b-type-a { background: #dcfce7; color: #166534; }
 .ms-b-val { background: #dcfce7; color: #166534; }
 .ms-b-att { background: #fef9c3; color: #854d0e; }
@@ -524,6 +527,8 @@ def generer_widget_mes_saisies(agents_choices=None):
         {
             "fallbackAgents": agents,
             "congesValidation": CONGES_NECESSITANT_VALIDATION,
+            "weFeriesValidation": WE_FERIES_NECESSITANT_VALIDATION,
+            "motifsValidation": MOTIFS_NECESSITANT_VALIDATION,
             "caseVideCode": CASE_VIDE_CODE,
         },
         ensure_ascii=False,
@@ -725,6 +730,17 @@ def generer_widget_mes_saisies(agents_choices=None):
     return Boolean(mc && CFG.congesValidation.includes(mc));
   }
 
+  function isWeFerieRow(r) {
+    if (r.Type_Demande === "WE / Férié") return true;
+    const norm = normalizeMotifCode(r.Motif || r.Activite_Libre || r.Motif_Conge);
+    const weList = CFG.weFeriesValidation || [];
+    return Boolean(norm && weList.includes(norm));
+  }
+
+  function isValidationRequiredRow(r) {
+    return isCongesRow(r) || isWeFerieRow(r);
+  }
+
   function statusClass(st) {
     if (st === "Validée") return "ms-b-val";
     if (st === "Refusée") return "ms-b-ref";
@@ -917,8 +933,8 @@ def generer_widget_mes_saisies(agents_choices=None):
     msListEl.innerHTML = rows.map((r) => {
       const motifLbl = getMotifLabel(r);
       const saisieFr = showSaisieDate ? formatDateTimeFr(parseSaisieTs(r)) : "";
-      const typeLbl = isCongesRow(r) ? "Congé" : "Activité";
-      const typeCls = isCongesRow(r) ? "ms-b-type-c" : "ms-b-type-a";
+      const typeLbl = isCongesRow(r) ? "Congé" : (isWeFerieRow(r) ? "WE / Férié" : "Activité");
+      const typeCls = isCongesRow(r) ? "ms-b-type-c" : (isWeFerieRow(r) ? "ms-b-type-we" : "ms-b-type-a");
       const statut = r.Statut_Validation || "En attente";
       const showAgent = agentCtx.isManager && (selectedAgentFilter === "__ALL__" || !selectedAgentFilter);
       const canModify = canAgentDeleteDemand(r, agentCtx);
@@ -1141,11 +1157,12 @@ def generer_widget_mes_saisies(agents_choices=None):
         Inclure_WE_Feries: inclureWe,
         Commentaire: editCommentaireEl.value.trim(),
       };
-      const wasConge = isCongesRow(editingRow);
+      const wasValidationRequired = isValidationRequiredRow(editingRow);
       const targetNorm = normalizeMotifCode(motifConge || activiteLibre);
-      const isNowConge = Boolean(targetNorm && CFG.congesValidation.includes(targetNorm));
+      const validationList = CFG.motifsValidation || CFG.congesValidation;
+      const isNowValidationRequired = Boolean(targetNorm && validationList.includes(targetNorm));
       let actions;
-      if (wasConge !== isNowConge) {
+      if (wasValidationRequired !== isNowValidationRequired) {
         const newFields = Object.assign({ Agent: editingRow.Agent }, commonFields);
         if (editingRow.Date_de_saisie) {
           newFields.Date_de_saisie = editingRow.Date_de_saisie;

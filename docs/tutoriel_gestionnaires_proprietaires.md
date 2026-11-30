@@ -4,17 +4,18 @@ Ce mémo résume les fonctions d'administration et d'arbitrage réservées à l'
 
 ## 1. Tableau de bord et compteurs de l'équipe
 
-La page « 🛡️ Espace Gestionnaires » affiche une synthèse immédiate du mode de validation en cours, des demandes à instruire (congés, annulations, rythmes et temps partiel), des chevauchements éventuels et des effectifs actifs par implantation.
+La page « 🛡️ Espace Gestionnaires » affiche une synthèse immédiate du mode de validation en cours, des demandes à instruire (congés, vœux `ST`/`DT`/`JFT`, annulations, rythmes et temps partiel), des chevauchements éventuels et des effectifs actifs par implantation.
 
 La page « 📈 Synthèse annuelle » présente le détail complet des compteurs de chaque agent actif (`CA`, `CA n-1`, `FRAC`, total congés, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, week-ends et fériés travaillés `ST`/`DT`/`JFT`, astreintes `ASEN`/`ASIE`, télétravail `JTEL`, formation `FORM` et appui technique `BTSA`), avec filtres par implantation, recherche tolérante aux accents, impression et tiroir latéral d'information.
 
-## 2. Arbitrer les congés, les annulations, les rythmes et le temps partiel
+## 2. Arbitrer les congés, les week-ends/fériés travaillés, les annulations et les rythmes
 
-La page « ⚖️ Arbitrage des congés » centralise toute l'instruction dans deux onglets situés en haut à gauche :
+La page « ⚖️ Arbitrages » centralise toute l'instruction dans trois onglets situés en haut à gauche :
 
 1. **Congés à arbitrer** : frise chronologique par implantation superposant absences validées, demandes en attente, demandes d'annulation, opérations collectives et vacances scolaires configurées. Le panneau latéral compare les demandes concurrentes par ordre de dépôt, signale les sous-effectifs (seuils global et par implantation) et conflits opérationnels, permet de valider, refuser (avec motif visible par l'agent) ou confirmer une annulation, et autorise le retour arrière via le bandeau de confirmation ou le bouton « Décisions récentes ».
-2. **Rythmes et temps partiel** : compare pour chaque agent en attente sa situation active et sa demande (rythme annuel JOP ainsi que grille hebdomadaire de temps partiel pour les quotités inférieures à 100 %), avec boutons directs **Valider** et **Refuser** et possibilité de retour arrière.
-3. **Bascule du mode de validation** : le bandeau supérieur permet d'alterner entre le mode « Validation hiérarchique active » et le mode « Saisie prévisionnelle libre » (dans lequel les absences et rythmes saisis s'appliquent d'office comme « Saisie prévisionnelle », sauf les congés déjà arbitrés par un gestionnaire).
+2. **WE et fériés** : dédié aux candidatures `ST`, `DT` et `JFT` (soumises à arbitrage en permanence, y compris en mode prévisionnel libre, contrairement aux astreintes `ASEN`/`ASIE` qui restent directes). Lorsque le mode prévisionnel est actif, la page s'ouvre directement sur cet onglet. Deux filtres distinguent les dates **À arbitrer** (avec pastilles `Conflit` si `validés + en attente > seuil_permanence_we`, ou `Sans conflit`) et **Tous les WE et fériés** (pour revoir une date déjà validée via **Refuser** ou **Repasser en attente**). Le panneau comparatif trie les candidats par équité annuelle (`ST + DT + JFT` validés) puis ancienneté de dépôt, indique le site en configuration multi-sites, la portée (`WE complet (ST + DT)` ou journée seule), les astreintes ou absences sur le week-end, et propose un bouton rapide **Valider tout le week-end** lorsqu'aucun conflit ne dépasse la cible (toute décision reste réversible via « Décisions récentes »).
+3. **Rythmes et temps partiel** : compare pour chaque agent en attente sa situation active et sa demande (rythme annuel JOP ainsi que grille hebdomadaire de temps partiel pour les quotités inférieures à 100 %), avec boutons directs **Valider** et **Refuser** et possibilité de retour arrière.
+4. **Bascule du mode de validation** : le bandeau supérieur permet d'alterner entre le mode « Validation hiérarchique active » et le mode « Saisie prévisionnelle libre » (dans lequel les congés et rythmes saisis s'appliquent d'office comme « Saisie prévisionnelle », tandis que les vœux `ST`, `DT` et `JFT` restent soumis à arbitrage gestionnaire).
 
 ## 3. Historique des saisies, saisie pour un tiers et opérations collectives
 

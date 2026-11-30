@@ -104,10 +104,20 @@ def resoudre_tables_et_colonnes(api_url, headers, doc_id):
     return tables_ref, cols_ref
 
 
-def assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos, indentation=0):
-    """Retrouve ou crée une vue par son nom et garantit son entrée de menu dans _grist_Pages."""
+def assurer_vue_et_page(api_url, headers, doc_id, nom_vue, page_pos, indentation=0, anciens_noms=None):
+    """Retrouve, renomme (si un ancien nom existe) ou crée une vue et garantit son entrée de menu dans _grist_Pages."""
     views = _lire_table(api_url, headers, doc_id, "_grist_Views")
     view_rec = next((v for v in views if v["fields"].get("name") == nom_vue), None)
+    if not view_rec and anciens_noms:
+        view_rec = next((v for v in views if v["fields"].get("name") in anciens_noms), None)
+        if view_rec:
+            r_ren = requests.patch(
+                f"{api_url}/docs/{doc_id}/tables/_grist_Views/records",
+                headers=headers,
+                json={"records": [{"id": view_rec["id"], "fields": {"name": nom_vue}}]},
+                timeout=REQUEST_TIMEOUT,
+            )
+            verifier_reponse_grist(r_ren, f"renommage vue {nom_vue}")
     if view_rec:
         view_id = view_rec["id"]
     else:

@@ -39,7 +39,7 @@ STATUTS_RYTHME_CHOICES = ["Validé", "En attente", "Refusé"]
 QUOTITES_CHOICES = ["100 %", "90 %", "80 %", "70 %", "60 %", "50 %"]
 CRENEAUX_DEMANDE_CHOICES = ["Journée entière", "Matin uniquement", "Après-midi uniquement"]
 STATUTS_VALIDATION_CHOICES = ["En attente", "Validée", "Refusée"]
-TYPES_DEMANDE_CHOICES = ["Congé", "Activité"]
+TYPES_DEMANDE_CHOICES = ["Congé", "WE / Férié", "Activité"]
 MOTIFS_CONGE_CHOICES = [
     "CA", "CA n-1", "FRAC", "RT", "RH", "JOP", "RC",
     "JTEL", "ASA", "AM", "TP", "Case vide",
@@ -403,20 +403,34 @@ for p in {TABLE_PLANNING}.all:
 return json.dumps({{k: (int(v) if v.is_integer() else v) for k, v in counts.items()}})"""
 
 FORMULE_STATUT_VALIDATION = """conges = {"CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP"}
+we_feries = {"ST", "DT", "JFT"}
 mc = " ".join(str($Motif_Conge or "").upper().replace("1/2", "").split())
 al = " ".join(str($Activite_Libre or "").upper().replace("1/2", "").split())
+code = mc or al
+if code in we_feries:
+    u_email = str(getattr(user, "Email", "") or "").strip().lower()
+    u_access = str(getattr(user, "Access", "") or "").strip().lower()
+    ag_u = Agents.lookupOne(Email=u_email) if u_email else None
+    est_ges = (u_access in ("owners", "owner")) or bool(ag_u and getattr(ag_u, "Est_Gestionnaire", False))
+    return "Validée" if est_ges else "En attente"
 p_val = Parametres.lookupOne(Cle="validation_conges_active")
 validation_active = True if not p_val else bool(p_val.Valeur)
-if value in ("Validée", "Refusée"):
-    return value
-if mc in conges or al in conges:
-    return "En attente" if validation_active else "Validée"
-return "Validée" """.strip()
+if not validation_active and code:
+    return "Validée"
+if code:
+    return "En attente" if code in conges else "Validée"
+return "En attente" """.strip()
 
 FORMULE_TYPE_DEMANDE = """conges = {"CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP"}
+we_feries = {"ST", "DT", "JFT"}
 mc = " ".join(str($Motif_Conge or "").upper().replace("1/2", "").split())
 al = " ".join(str($Activite_Libre or "").upper().replace("1/2", "").split())
-return "Congé" if (mc in conges or al in conges) else "Activité" """.strip()
+code = mc or al
+if code in conges:
+    return "Congé"
+if code in we_feries:
+    return "WE / Férié"
+return "Activité" if code else "" """.strip()
 
 FORMULE_ALERTE_CONTROLE = """if $Statut_Validation == "Refusée" or not $Date_Debut or $Motif == "Case vide":
     return ""
@@ -439,7 +453,7 @@ FORMULE_DECIDE_PAR = """if not $Statut_Validation or $Statut_Validation == "En a
 p_val = Parametres.lookupOne(Cle="validation_conges_active")
 validation_active = True if not p_val else bool(p_val.Valeur)
 em = (user.Email or "").strip().lower()
-if $Statut_Validation == "Validée" and not validation_active and (not em or em == str($Courriel_agent or "").strip().lower()):
+if $Statut_Validation == "Validée" and not validation_active and $Type_Demande != "WE / Férié" and (not em or em == str($Courriel_agent or "").strip().lower()):
     return "Saisie prévisionnelle"
 if $Type_Demande == "Activité" and $Statut_Validation == "Validée" and not value:
     return "Validation directe"
@@ -679,7 +693,14 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "type": "Choice",
         "isFormula": True,
         "formula": FORMULE_TYPE_DEMANDE,
-        "widgetOptions": json.dumps({"choices": TYPES_DEMANDE_CHOICES}),
+        "widgetOptions": json.dumps({
+            "choices": TYPES_DEMANDE_CHOICES,
+            "choiceOptions": {
+                "Congé": {"fillColor": "#CE93D8"},
+                "WE / Férié": {"fillColor": "#A5D6A7"},
+                "Activité": {"fillColor": "#81D4FA"},
+            },
+        }),
     })
     for col_id, ctype, expr in (
         ("Motif", "Text", '$Motif_Conge if $Motif_Conge else ($Activite_Libre or "")'),

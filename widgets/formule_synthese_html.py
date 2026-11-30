@@ -16,13 +16,15 @@ FORMULE_ACCUEIL_GESTIONNAIRES_HTML = '''import html
 
 p_val = Parametres.lookupOne(Cle="validation_conges_active")
 validation_active = True if not p_val else bool(p_val.Valeur)
-mode_txt = "Validation hiérarchique active" if validation_active else "Mode prévisionnel libre actif"
+mode_txt = "Validation hiérarchique active" if validation_active else "Mode prévisionnel (congés libres · ST/DT/JFT arbitrés)"
 mode_cls = "badge-strict" if validation_active else "badge-free"
 
 all_dems = list(Demandes_Periodes.all)
 nb_attente = 0
+nb_we_attente = 0
 nb_annul = 0
 by_agent = {}
+we_pending_days = set()
 
 for d in all_dems:
     st = str(getattr(d, "Statut_Validation", "") or "").strip()
@@ -31,6 +33,15 @@ for d in all_dems:
     if motif not in ("Case vide", "Case vide (présence normale)"):
         if st == "En attente" and tp == "Congé":
             nb_attente += 1
+        elif st == "En attente" and tp == "WE / Férié":
+            nb_we_attente += 1
+            if getattr(d, "Date_Debut", None):
+                d1_we = d.Date_Debut
+                d2_we = d.Date_Fin or d1_we
+                cur_we = d1_we
+                while cur_we <= d2_we:
+                    we_pending_days.add(cur_we)
+                    cur_we = cur_we.fromordinal(cur_we.toordinal() + 1)
         elif st == "Validée" and bool(getattr(d, "Annulation_Demandee", False)):
             nb_annul += 1
         if st != "Refusée" and getattr(d, "Date_Debut", None) and getattr(d, "Agent", None):
@@ -38,6 +49,14 @@ for d in all_dems:
             d2 = d.Date_Fin or d1
             cr = str(getattr(d, "Creneau", "") or "Journée entière").strip()
             by_agent.setdefault(d.Agent, []).append((d1, d2, cr))
+
+we_days_sorted = sorted(we_pending_days)
+nb_we_periodes_attente = 0
+prev_we_day = None
+for wd in we_days_sorted:
+    if prev_we_day is None or (wd - prev_we_day).days > 1:
+        nb_we_periodes_attente += 1
+    prev_we_day = wd
 
 nb_chevauchements = 0
 for ag_name, items in by_agent.items():
@@ -97,6 +116,7 @@ body {{ margin: 0; padding: 18px; background: #f8fafc; color: #0f172a; font-fami
     </div>
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-val">{nb_attente}</div><div class="kpi-lbl">Congés en attente d'arbitrage</div></div>
+      <div class="kpi-card"><div class="kpi-val">{nb_we_attente}</div><div class="kpi-lbl">WE et fériés (ST/DT/JFT) en attente{f" ({nb_we_periodes_attente} WE/fériés)" if nb_we_periodes_attente else ""}</div></div>
       <div class="kpi-card"><div class="kpi-val">{nb_annul}</div><div class="kpi-lbl">Demandes d'annulation à traiter</div></div>
       <div class="kpi-card"><div class="kpi-val">{nb_rythmes_att}</div><div class="kpi-lbl">Rythmes et temps partiel en attente</div></div>
       <div class="kpi-card {"kpi-alert" if nb_chevauchements else ""}"><div class="kpi-val">{nb_chevauchements}</div><div class="kpi-lbl">Chevauchements détectés</div></div>
@@ -105,7 +125,7 @@ body {{ margin: 0; padding: 18px; background: #f8fafc; color: #0f172a; font-fami
     <div class="dir-card">
       <h2>Repères des rubriques de gestion dans le menu latéral</h2>
       <div class="dir-grid">
-        <div class="dir-item"><strong>⚖️ Arbitrage des congés</strong><span>Valider ou refuser les congés, les annulations, les rythmes de travail et le temps partiel, ou basculer le mode prévisionnel.</span></div>
+        <div class="dir-item"><strong>⚖️ Arbitrages</strong><span>Valider ou refuser les congés, les week-ends et jours fériés travaillés (ST, DT, JFT), les annulations, les rythmes de travail et le temps partiel, ou basculer le mode prévisionnel.</span></div>
         <div class="dir-item"><strong>🗂️ Historique des saisies</strong><span>Rechercher toute déclaration de l'année, isoler les chevauchements, modifier, supprimer ou exporter en CSV.</span></div>
         <div class="dir-item"><strong>🛠️ Saisie pour un tiers</strong><span>Enregistrer une absence ou une mission au nom d'un agent indisponible.</span></div>
         <div class="dir-item"><strong>📌 Événements et opérations</strong><span>Planifier les réunions de service et opérations collectives sur le planning.</span></div>

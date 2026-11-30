@@ -11,6 +11,7 @@ from widgets.formulaire_html import (
     COMMON_JS_HELPERS,
     CONGES_NECESSITANT_VALIDATION,
     DEFAULT_AGENTS_CHOICES,
+    WE_FERIES_NECESSITANT_VALIDATION,
     construire_options_custom_widget,
 )
 
@@ -821,6 +822,110 @@ html, body {
   background: #78350f;
 }
 .kpi-rythme { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; }
+.kpi-we { background: #d3f9d8; color: #2b8a3e; border-color: #8ce99a; }
+.we-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 14px;
+  background: #f0fdf4;
+  border-bottom: 1px solid #bbf7d0;
+}
+.we-filter-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #166534;
+}
+.shortcut-we-ok-dot {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.shortcut-we-conflict-dot {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+.req-btn-we-valid {
+  background: #d3f9d8;
+  color: #1b4332;
+  border: 1px solid #40c057;
+}
+.req-btn-we-valid:hover {
+  background: #b2f2bb;
+}
+.btn-batch-we {
+  margin-top: 8px;
+  width: 100%;
+  background: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+  font-weight: 700;
+}
+.btn-batch-we:hover:not(:disabled) {
+  background: #15803d;
+}
+.we-summary-box {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  color: #14532d;
+}
+.we-summary-box.we-summary-alert {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #78350f;
+}
+.we-summary-title {
+  font-weight: 700;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.we-summary-line {
+  margin-top: 3px;
+  line-height: 1.4;
+}
+.we-scope-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+  background: #d3f9d8;
+  color: #2b8a3e;
+  border: 1px solid #8ce99a;
+}
+.we-scope-chip.is-single {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+.we-warn-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+  background: #fff3bf;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
 .rythmes-pane {
   flex: 1;
   overflow-y: auto;
@@ -915,7 +1020,7 @@ def _wrap_arbitrage_html_doc(title, body_inner):
 
 
 def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, annee=None):
-    """Génère le code HTML et JS de la page plein écran 'Arbitrage des congés'."""
+    """Génère le code HTML et JS de la page plein écran 'Arbitrages'."""
     agents = list(agents_choices or DEFAULT_AGENTS_CHOICES)
     sites = list(SITES_SERVICE if sites_service is None else sites_service)
     annee_cible = int(annee or PLANNING_ANNEE)
@@ -941,9 +1046,10 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     body_html = f"""  <div class="app-shell">
     <header class="top-bar">
       <div class="top-left">
-        <h1 class="page-title">Arbitrage des congés</h1>
+        <h1 class="page-title">Arbitrages</h1>
         <div class="btn-group" id="arbModeGroup" role="tablist" aria-label="Volet d'arbitrage">
           <button type="button" class="btn-seg active" id="btnViewConges" data-view="conges">Congés à arbitrer (0)</button>
+          <button type="button" class="btn-seg" id="btnViewWeFeries" data-view="we_feries">WE et fériés (0)</button>
           <button type="button" class="btn-seg" id="btnViewRythmes" data-view="rythmes">Rythmes et temps partiel (0)</button>
         </div>
         <div id="kpiStrip" class="kpi-strip"></div>
@@ -970,10 +1076,18 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     <div id="validationModeBar" class="validation-mode-bar is-strict hidden" role="status">
       <div class="validation-mode-info">
         <span id="validationModeBadge" class="mode-badge">Validation hiérarchique active</span>
-        <span id="validationModeText" class="mode-text">Les congés et changements de rythme sont soumis à arbitrage.</span>
+        <span id="validationModeText" class="mode-text">Les congés, week-ends/fériés travaillés (ST, DT, JFT) et changements de rythme sont soumis à arbitrage.</span>
       </div>
       <div class="validation-mode-actions">
         <button type="button" id="btnToggleValidation" class="btn-ctl btn-mode-toggle">Passer en saisie prévisionnelle libre</button>
+      </div>
+    </div>
+
+    <div id="weFilterBar" class="we-filter-bar hidden" role="group" aria-label="Filtre des week-ends et jours fériés">
+      <span class="we-filter-label">Affichage WE et fériés :</span>
+      <div class="btn-group" id="weFilterGroup">
+        <button type="button" class="btn-seg active" id="btnWeFilterArbitrate" data-wefilter="to_arbitrate">À arbitrer (0)</button>
+        <button type="button" class="btn-seg" id="btnWeFilterAll" data-wefilter="all">Tous les WE et fériés (0)</button>
       </div>
     </div>
 
@@ -1028,6 +1142,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         "sansWeCodes": SANS_WE_CODES,
         "defaultAbsentCodes": DEFAULT_ABSENT_CODES,
         "congesValidation": CONGES_NECESSITANT_VALIDATION,
+        "weFeriesValidation": WE_FERIES_NECESSITANT_VALIDATION,
         "badgeColors": BADGE_COLORS,
         "eventColorsVivid": EVENT_COLORS_VIVID,
     }, ensure_ascii=False)
@@ -1042,7 +1157,12 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
   const kpiStripEl = document.getElementById("kpiStrip");
   const viewModeBtns = Array.from(document.querySelectorAll("#arbModeGroup .btn-seg"));
   const btnViewCongesEl = document.getElementById("btnViewConges");
+  const btnViewWeFeriesEl = document.getElementById("btnViewWeFeries");
   const btnViewRythmesEl = document.getElementById("btnViewRythmes");
+  const weFilterBarEl = document.getElementById("weFilterBar");
+  const weFilterBtns = Array.from(document.querySelectorAll("#weFilterGroup .btn-seg"));
+  const btnWeFilterArbitrateEl = document.getElementById("btnWeFilterArbitrate");
+  const btnWeFilterAllEl = document.getElementById("btnWeFilterAll");
   const shortcutsBarEl = document.getElementById("shortcutsBar");
   const legendBarEl = document.querySelector(".legend-bar");
   const brigadeFilterGroupEl = document.getElementById("brigadeFilterGroup");
@@ -1077,12 +1197,23 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
   const btnToastUndoEl = document.getElementById("btnToastUndo");
 
   const CONGES_SET = new Set(CFG.congesValidation.map(c => normCode(c)));
+  const WE_FERIES_SET = new Set((CFG.weFeriesValidation || ["ST", "DT", "JFT"]).map(c => normCode(c)));
+  const ASTREINTES_SET = new Set(["ASEN", "ASIE"]);
   const SANS_WE_SET = new Set(CFG.sansWeCodes.map(c => normCode(c)));
   const DAYS_SHORT = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
   const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
+  function siteAbbr(siteName, allSites) {
+    const s = String(siteName || "").trim();
+    if (!s) return "";
+    const initials = (allSites || []).map(x => String(x || "").trim().slice(0, 1).toUpperCase());
+    const uniqueInitials = new Set(initials).size === initials.length;
+    return uniqueInitials ? s.slice(0, 1).toUpperCase() : s;
+  }
+
   const state = {
     activeView: "conges",
+    weFilterMode: "to_arbitrate",
     brigadeFilter: "ALL",
     windowMode: "quinzaine",
     windowStartIso: "2027-01-04",
@@ -1458,7 +1589,12 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       const debIso = gristDateToIso(r.Date_Debut);
       const finIso = gristDateToIso(r.Date_Fin) || debIso;
       const creneau = String(r.Creneau || "Journée entière").trim() || "Journée entière";
-      const typeDemande = String(r.Type_Demande || (CONGES_SET.has(normCode(motif)) ? "Congé" : "Activité"));
+      const typeDemande = String(
+        r.Type_Demande
+        || (CONGES_SET.has(normCode(motif))
+          ? "Congé"
+          : (WE_FERIES_SET.has(normCode(motif)) ? "WE / Férié" : "Activité"))
+      );
       const agObj = agentsByNom.get(r.Agent) || agentsByCode.get(r.Code_Agent) || null;
       const req = {
         id: r.id,
@@ -1490,14 +1626,36 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       return r.typeDemande === "Congé" || CONGES_SET.has(normCode(r.motif));
     };
 
+    const isWeFerieCandidate = (r) => {
+      if (!r.agent || !r.motif || r.motif === "Case vide" || r.motif === "Case vide (présence normale)") return false;
+      return r.typeDemande === "WE / Férié" || WE_FERIES_SET.has(normCode(r.motif));
+    };
+
     const requestsToArbitrate = demandes.filter(r =>
       isLeaveCandidate(r)
       && r.coveredDays.length > 0
       && (r.statut === "En attente" || (r.statut === "Validée" && r.annulationDemandee))
     );
 
+    const weFeriesToArbitrate = demandes.filter(r =>
+      isWeFerieCandidate(r)
+      && r.coveredDays.length > 0
+      && (r.statut === "En attente" || (r.statut === "Validée" && r.annulationDemandee))
+    );
+
+    const weFeriesValidated = demandes.filter(r =>
+      isWeFerieCandidate(r)
+      && r.coveredDays.length > 0
+      && r.statut === "Validée"
+      && !r.annulationDemandee
+    );
+
+    const weFeriesAll = [...weFeriesToArbitrate, ...weFeriesValidated];
+    const allRequestsToArbitrate = [...requestsToArbitrate, ...weFeriesAll];
     const pendingRequests = requestsToArbitrate.filter(r => r.statut === "En attente");
     const annulRequests = requestsToArbitrate.filter(r => r.statut === "Validée" && r.annulationDemandee);
+    const wePendingRequests = weFeriesToArbitrate.filter(r => r.statut === "En attente");
+    const weAnnulRequests = weFeriesToArbitrate.filter(r => r.statut === "Validée" && r.annulationDemandee);
 
     // Calcul des congés déjà accordés sur les vacances scolaires (dédupliqués par demi-journée)
     const validatedSlotsByAgent = new Map();
@@ -1560,8 +1718,35 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       }
     }
 
+    const wePendingByDay = new Map();
+    const weAnnulByDay = new Map();
+    const weValidatedByDay = new Map();
+    const weReqsByAgentDay = new Map();
+    const weAllReqsByAgentDay = new Map();
+    for (const r of weFeriesToArbitrate) {
+      const mapDay = r.statut === "En attente" ? wePendingByDay : weAnnulByDay;
+      for (const dayIso of r.coveredDays) {
+        if (!mapDay.has(dayIso)) mapDay.set(dayIso, []);
+        mapDay.get(dayIso).push(r);
+        const key = r.codeAgent + "|" + dayIso;
+        if (!weReqsByAgentDay.has(key)) weReqsByAgentDay.set(key, []);
+        weReqsByAgentDay.get(key).push(r);
+        if (!weAllReqsByAgentDay.has(key)) weAllReqsByAgentDay.set(key, []);
+        weAllReqsByAgentDay.get(key).push(r);
+      }
+    }
+    for (const r of weFeriesValidated) {
+      for (const dayIso of r.coveredDays) {
+        if (!weValidatedByDay.has(dayIso)) weValidatedByDay.set(dayIso, []);
+        weValidatedByDay.get(dayIso).push(r);
+        const key = r.codeAgent + "|" + dayIso;
+        if (!weAllReqsByAgentDay.has(key)) weAllReqsByAgentDay.set(key, []);
+        weAllReqsByAgentDay.get(key).push(r);
+      }
+    }
+
     // Détection des conflits avec opérations collectives
-    for (const r of requestsToArbitrate) {
+    for (const r of allRequestsToArbitrate) {
       const reqSlots = getSlotsForCreneau(r.creneau);
       for (const dayIso of r.coveredDays) {
         for (const ev of events) {
@@ -1589,16 +1774,40 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
       const actSlotsByCode = new Map();
       const projSlotsByCode = new Map();
+      const weProjSlotsByCode = new Map();
+      const weValidatedAgents = [];
+      const weAstreinteAgents = [];
       for (const ag of activeAgents) {
         const rawSlots = Array.isArray(ea[ag.Code]) ? ea[ag.Code] : ["", ""];
         const s0 = rawSlots[0] || "";
         const s1 = rawSlots[1] || "";
         actSlotsByCode.set(ag.Code, [s0, s1]);
         projSlotsByCode.set(ag.Code, [s0, s1]);
+        weProjSlotsByCode.set(ag.Code, [s0, s1]);
+        const n0 = normCode(s0);
+        const n1 = normCode(s1);
+        if (WE_FERIES_SET.has(n0) || WE_FERIES_SET.has(n1)) {
+          const codeShown = WE_FERIES_SET.has(n0) ? s0 : s1;
+          weValidatedAgents.push({ nom: ag.Nom, code: ag.Code, brigade: ag.Brigade || "", motif: codeShown });
+        }
+        if (ASTREINTES_SET.has(n0) || ASTREINTES_SET.has(n1)) {
+          const astShown = ASTREINTES_SET.has(n0) ? s0 : s1;
+          weAstreinteAgents.push({ nom: ag.Nom, code: ag.Code, brigade: ag.Brigade || "", motif: astShown });
+        }
       }
 
       const dayPending = pendingByDay.get(dayIso) || [];
       const dayAnnul = annulByDay.get(dayIso) || [];
+      const dayWePending = wePendingByDay.get(dayIso) || [];
+      const dayWeAnnul = weAnnulByDay.get(dayIso) || [];
+      const dayWeValidated = weValidatedByDay.get(dayIso) || [];
+      const seenWeValCodes = new Set(weValidatedAgents.map(a => a.code));
+      for (const r of dayWeValidated) {
+        if (r.codeAgent && !seenWeValCodes.has(r.codeAgent)) {
+          seenWeValCodes.add(r.codeAgent);
+          weValidatedAgents.push({ nom: r.agent, code: r.codeAgent, brigade: r.brigade || "", motif: r.motif });
+        }
+      }
       for (const r of dayPending) {
         const cur = projSlotsByCode.get(r.codeAgent) || ["", ""];
         const code = displayCodeForCreneau(r.motif, r.creneau);
@@ -1606,6 +1815,14 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           cur[sIdx] = code;
         }
         projSlotsByCode.set(r.codeAgent, cur);
+      }
+      for (const r of dayWePending) {
+        const cur = weProjSlotsByCode.get(r.codeAgent) || ["", ""];
+        const code = displayCodeForCreneau(r.motif, r.creneau);
+        for (const sIdx of getSlotsForCreneau(r.creneau)) {
+          cur[sIdx] = code;
+        }
+        weProjSlotsByCode.set(r.codeAgent, cur);
       }
 
       const dayEvents = events.filter(ev => dayIso >= ev.debIso && dayIso <= ev.finIso);
@@ -1637,6 +1854,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
       const act = countStats(actSlotsByCode);
       const proj = countStats(projSlotsByCode);
+      const weProj = countStats(weProjSlotsByCode);
 
       const alertGlobal = isWorkday ? proj.global < seuils.global : proj.global < seuils.we;
       const alertSites = {};
@@ -1651,6 +1869,23 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       const hasPendingOrAnnul = dayPending.length > 0 || dayAnnul.length > 0;
       const hasArbitrageAlert = isWorkday ? isUnderThreshold : (hasPendingOrAnnul && isUnderThreshold);
 
+      const hasWePendingOrAnnul = dayWePending.length > 0 || dayWeAnnul.length > 0;
+      const weValidCount = weValidatedAgents.length;
+      const weValidBySite = {};
+      for (const s of activeSites) weValidBySite[s] = 0;
+      for (const a of weValidatedAgents) {
+        const b = String(a.brigade || "").trim();
+        if (b && Object.prototype.hasOwnProperty.call(weValidBySite, b)) weValidBySite[b] += 1;
+      }
+      const weTarget = seuils.we;
+      const weCandidateCodes = new Set(weValidatedAgents.map(a => a.code));
+      for (const r of dayWePending) {
+        if (r.codeAgent) weCandidateCodes.add(r.codeAgent);
+      }
+      const weTotalCandidatesCount = weCandidateCodes.size;
+      const weHasConflict = hasWePendingOrAnnul && weTotalCandidatesCount > weTarget;
+      const weHasAlert = weHasConflict;
+
       const metric = {
         iso: dayIso,
         isWe,
@@ -1659,13 +1894,26 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         vac: vacDayMap.get(dayIso) || null,
         act,
         proj,
+        weProj,
         alertGlobal,
         alertSites,
         isUnderThreshold,
         hasPendingOrAnnul,
         hasArbitrageAlert,
+        hasWePendingOrAnnul,
+        weTotalCandidatesCount,
+        weHasConflict,
+        weValidCount,
+        weValidBySite,
+        weTarget,
+        weHasAlert,
+        weValidatedAgents,
+        weAstreinteAgents,
         dayPending,
         dayAnnul,
+        dayWePending,
+        dayWeAnnul,
+        dayWeValidated,
         dayEvents,
         dayAbsEvLabels,
         actSlotsByCode,
@@ -1782,6 +2030,185 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
     const alertDaysCount = Array.from(dayMetricsByIso.values()).filter(dm => dm.hasArbitrageAlert && dm.hasPendingOrAnnul).length;
 
+    // Contexte WE / fériés par candidature (portée ST+DT, astreinte ou absence sur le WE concerné)
+    function getWeekendWindowForDays(days) {
+      const win = new Set();
+      for (const d of days) {
+        win.add(d);
+        const wd = weekdayUtc(d);
+        if (wd === 6) {
+          const sun = addDaysIso(d, 1);
+          if (sun <= "2027-12-31") win.add(sun);
+        } else if (wd === 0) {
+          const sat = addDaysIso(d, -1);
+          if (sat >= "2027-01-01") win.add(sat);
+        }
+      }
+      return Array.from(win).sort();
+    }
+
+    const nonRefusedByAgent = new Map();
+    for (const d of demandes) {
+      if (!d.agent || d.statut === "Refusée" || d.motif === "Case vide" || d.motif === "Case vide (présence normale)") continue;
+      if (!nonRefusedByAgent.has(d.agent)) nonRefusedByAgent.set(d.agent, []);
+      nonRefusedByAgent.get(d.agent).push(d);
+    }
+
+    for (const req of weFeriesAll) {
+      const weDays = getWeekendWindowForDays(req.coveredDays);
+      const weDaySet = new Set(weDays);
+      const agDems = nonRefusedByAgent.get(req.agent) || [];
+      let hasSat = false;
+      let hasSun = false;
+      let hasJft = false;
+      const astreintesOnWe = [];
+      const absencesOnWe = [];
+
+      for (const d of weDays) {
+        const wd = weekdayUtc(d);
+        const dm = computeDayMetrics(d);
+        const sl = dm.actSlotsByCode.get(req.codeAgent) || ["", ""];
+        for (const val of sl) {
+          const n = normCode(val);
+          if (!n) continue;
+          if (n === "ST" || (wd === 6 && WE_FERIES_SET.has(n))) hasSat = true;
+          if (n === "DT" || (wd === 0 && WE_FERIES_SET.has(n))) hasSun = true;
+          if (n === "JFT") hasJft = true;
+          if (ASTREINTES_SET.has(n)) {
+            const label = val + " le " + formatShortDateFr(d);
+            if (!astreintesOnWe.includes(label)) astreintesOnWe.push(label);
+          }
+          if (CONGES_SET.has(n) && n !== "RH" && n !== "JF") {
+            const label = val + " le " + formatShortDateFr(d);
+            if (!absencesOnWe.includes(label)) absencesOnWe.push(label);
+          }
+        }
+      }
+
+      for (const other of agDems) {
+        const overlapsWe = other.coveredDays.some(d => weDaySet.has(d));
+        if (!overlapsWe) continue;
+        const n = normCode(other.motif);
+        if (WE_FERIES_SET.has(n)) {
+          for (const d of other.coveredDays) {
+            if (!weDaySet.has(d)) continue;
+            const wd = weekdayUtc(d);
+            if (n === "ST" || wd === 6) hasSat = true;
+            if (n === "DT" || wd === 0) hasSun = true;
+            if (n === "JFT") hasJft = true;
+          }
+        } else if (ASTREINTES_SET.has(n)) {
+          for (const d of other.coveredDays) {
+            if (!weDaySet.has(d)) continue;
+            const label = other.motif + " le " + formatShortDateFr(d);
+            if (!astreintesOnWe.includes(label)) astreintesOnWe.push(label);
+          }
+        } else if (CONGES_SET.has(n)) {
+          for (const d of other.coveredDays) {
+            if (!weDaySet.has(d)) continue;
+            const label = other.motif + " le " + formatShortDateFr(d) + (other.statut === "En attente" ? " (en attente)" : "");
+            if (!absencesOnWe.includes(label)) absencesOnWe.push(label);
+          }
+        }
+      }
+
+      let scopeLabel = "Journée seule (" + normCode(req.motif) + ")";
+      let isFullWeekend = false;
+      if (hasSat && hasSun) {
+        scopeLabel = "WE complet (ST + DT)";
+        isFullWeekend = true;
+      } else if (hasJft && !hasSat && !hasSun) {
+        scopeLabel = "Jour férié (JFT)";
+      }
+      req.weContext = {
+        weDays,
+        isFullWeekend,
+        scopeLabel,
+        astreintesOnWe,
+        absencesOnWe,
+      };
+    }
+
+    // Raccourcis dédiés aux WE et jours fériés (toutes saisies ST/DT/JFT non refusées)
+    const weActiveDaySet = new Set();
+    for (const r of weFeriesAll) {
+      for (const d of r.coveredDays) weActiveDaySet.add(d);
+    }
+    const sortedWeActiveDays = Array.from(weActiveDaySet).sort();
+    const weShortcutsAll = [];
+    let weCluster = [];
+    for (const d of sortedWeActiveDays) {
+      if (weCluster.length === 0) {
+        weCluster.push(d);
+      } else {
+        const prev = weCluster[weCluster.length - 1];
+        const gap = Math.round((isoToUtcMs(d) - isoToUtcMs(prev)) / 86400000);
+        if (gap <= 1) {
+          weCluster.push(d);
+        } else {
+          weShortcutsAll.push(makeWeClusterShortcut(weCluster));
+          weCluster = [d];
+        }
+      }
+    }
+    if (weCluster.length > 0) weShortcutsAll.push(makeWeClusterShortcut(weCluster));
+
+    function makeWeClusterShortcut(days) {
+      const s = days[0];
+      const e = days[days.length - 1];
+      const hasFerie = days.some(d => computeDayMetrics(d).isFerie);
+      const hasWe = days.some(d => computeDayMetrics(d).isWe);
+      const prefix = hasWe && hasFerie ? "WE+JF " : (hasFerie ? "JF " : "WE ");
+      const label = prefix + (s === e ? formatShortDateFr(s) : (formatShortDateFr(s) + " – " + formatShortDateFr(e)));
+      const pendingReqIds = new Set();
+      const allReqIds = new Set();
+      let minVal = Infinity;
+      let maxVal = 0;
+      const maxBySite = {};
+      for (const siteName of activeSites) maxBySite[siteName] = 0;
+      let hasConflict = false;
+      for (const d of days) {
+        const dm = computeDayMetrics(d);
+        if (dm.weValidCount < minVal) minVal = dm.weValidCount;
+        if (dm.weValidCount > maxVal) maxVal = dm.weValidCount;
+        for (const siteName of activeSites) {
+          const sv = (dm.weValidBySite && dm.weValidBySite[siteName]) || 0;
+          if (sv > maxBySite[siteName]) maxBySite[siteName] = sv;
+        }
+        if (dm.weHasConflict) hasConflict = true;
+        for (const r of dm.dayWePending) { pendingReqIds.add(r.id); allReqIds.add(r.id); }
+        for (const r of dm.dayWeAnnul) { pendingReqIds.add(r.id); allReqIds.add(r.id); }
+        for (const r of dm.dayWeValidated) { allReqIds.add(r.id); }
+      }
+      if (minVal === Infinity) minVal = 0;
+      const valSummary = minVal === maxVal
+        ? (minVal + "/" + seuils.we + " val.")
+        : (minVal + "–" + maxVal + "/" + seuils.we + " val.");
+      const brigadeSummary = activeSites.length >= 2
+        ? activeSites.map(sn => siteAbbr(sn, activeSites) + ":" + (maxBySite[sn] || 0)).join(" ")
+        : "";
+      return {
+        id: "we-" + s,
+        label,
+        startIso: s,
+        endIso: e,
+        jumpIso: mondayOfWeekIso(s),
+        days,
+        reqCount: pendingReqIds.size,
+        allReqCount: allReqIds.size,
+        hasPending: pendingReqIds.size > 0,
+        hasConflict,
+        valSummary,
+        brigadeSummary,
+        hasAlert: hasConflict,
+      };
+    }
+
+    const weShortcutsToArbitrate = weShortcutsAll.filter(sc => sc.hasPending);
+    const weShortcuts = weShortcutsToArbitrate;
+    const weConflictClustersCount = weShortcutsToArbitrate.filter(sc => sc.hasConflict).length;
+    const weAlertDaysCount = Array.from(dayMetricsByIso.values()).filter(dm => dm.weHasAlert).length;
+
     const pendingRhythms = activeAgents
       .filter(a => a.Statut_Validation_Rythme === "En attente")
       .map(a => ({
@@ -1818,16 +2245,29 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       actAbsentSet,
       demandes,
       requestsToArbitrate,
+      weFeriesToArbitrate,
+      weFeriesValidated,
+      weFeriesAll,
+      allRequestsToArbitrate,
       pendingRequests,
       annulRequests,
+      wePendingRequests,
+      weAnnulRequests,
       vacStatsByAgent,
       syntheseByCode,
       syntheseByNom,
       reqsByAgentDay,
+      weReqsByAgentDay,
+      weAllReqsByAgentDay,
       dayMetricsByIso,
       computeDayMetrics,
       shortcuts,
+      weShortcuts,
+      weShortcutsToArbitrate,
+      weShortcutsAll,
       alertDaysCount,
+      weAlertDaysCount,
+      weConflictClustersCount,
     };
   }
 
@@ -1860,27 +2300,57 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
   function renderTopBar(model) {
     const pCount = model.pendingRequests.length;
     const aCount = model.annulRequests.length;
+    const wePCount = (model.wePendingRequests || []).length;
+    const weACount = (model.weAnnulRequests || []).length;
+    const weTotCount = wePCount + weACount;
+    const weScArbCount = (model.weShortcutsToArbitrate || []).length;
+    const weScAllCount = (model.weShortcutsAll || []).length;
+    const weConflictCount = model.weConflictClustersCount || 0;
     const rCount = (model.pendingRhythms || []).length;
-    const alCount = model.alertDaysCount;
+    const alCount = state.activeView === "we_feries" ? weConflictCount : model.alertDaysCount;
     if (btnViewCongesEl) {
       btnViewCongesEl.textContent = "Congés à arbitrer (" + (pCount + aCount) + ")";
       btnViewCongesEl.classList.toggle("active", state.activeView === "conges");
+    }
+    if (btnViewWeFeriesEl) {
+      btnViewWeFeriesEl.textContent = "WE et fériés (" + weTotCount + ")";
+      btnViewWeFeriesEl.classList.toggle("active", state.activeView === "we_feries");
+    }
+    if (btnWeFilterArbitrateEl) {
+      btnWeFilterArbitrateEl.textContent = "À arbitrer (" + weScArbCount + ")";
+      btnWeFilterArbitrateEl.classList.toggle("active", state.weFilterMode === "to_arbitrate");
+    }
+    if (btnWeFilterAllEl) {
+      btnWeFilterAllEl.textContent = "Tous les WE et fériés (" + weScAllCount + ")";
+      btnWeFilterAllEl.classList.toggle("active", state.weFilterMode === "all");
     }
     if (btnViewRythmesEl) {
       btnViewRythmesEl.textContent = "Rythmes et temps partiel (" + rCount + ")";
       btnViewRythmesEl.classList.toggle("active", state.activeView === "rythmes");
     }
-    const parts = [
-      '<span class="kpi-pill kpi-pending">' + pCount + " en attente</span>",
-      '<span class="kpi-pill kpi-annul">' + aCount + (aCount > 1 ? " annulations" : " annulation") + "</span>",
-    ];
+    const parts = state.activeView === "we_feries"
+      ? [
+          '<span class="kpi-pill kpi-we">' + wePCount + (wePCount > 1 ? " vœux en attente" : " vœu en attente") + "</span>",
+          '<span class="kpi-pill kpi-pending">' + weScArbCount + " WE/JF à arbitrer</span>",
+          ...(weACount > 0 ? ['<span class="kpi-pill kpi-annul">' + weACount + (weACount > 1 ? " annulations" : " annulation") + "</span>"] : []),
+        ]
+      : [
+          '<span class="kpi-pill kpi-pending">' + pCount + " en attente</span>",
+          '<span class="kpi-pill kpi-annul">' + aCount + (aCount > 1 ? " annulations" : " annulation") + "</span>",
+        ];
+    if (state.activeView !== "we_feries" && weTotCount > 0) {
+      parts.push('<span class="kpi-pill kpi-we">' + weTotCount + " WE/JF</span>");
+    }
     if (rCount > 0) {
       parts.push('<span class="kpi-pill kpi-rythme">' + rCount + (rCount > 1 ? " rythmes" : " rythme") + "</span>");
     }
     if (alCount > 0) {
-      parts.push('<span class="kpi-pill kpi-alert">' + alCount + (alCount > 1 ? " jours en alerte" : " jour en alerte") + "</span>");
+      const alTxt = state.activeView === "we_feries"
+        ? (alCount + " WE/JF en conflit")
+        : (alCount + (alCount > 1 ? " jours en alerte" : " jour en alerte"));
+      parts.push('<span class="kpi-pill kpi-alert">' + alTxt + "</span>");
     } else {
-      parts.push('<span class="kpi-pill kpi-ok">Aucune alerte de seuil</span>');
+      parts.push('<span class="kpi-pill kpi-ok">' + (state.activeView === "we_feries" ? "Aucun conflit WE/JF" : "Aucune alerte de seuil") + "</span>");
     }
     kpiStripEl.innerHTML = parts.join("");
 
@@ -1895,17 +2365,47 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     }
   }
 
+  function getActiveWeShortcuts(model) {
+    if (state.weFilterMode === "all") return model.weShortcutsAll || [];
+    return model.weShortcutsToArbitrate || [];
+  }
+
   function renderShortcuts(model, visibleDays) {
-    if (model.shortcuts.length === 0) {
-      shortcutsListEl.innerHTML = '<span class="shortcut-empty">Aucune demande en attente ou d\\'annulation à arbitrer.</span>';
+    const isWeView = state.activeView === "we_feries";
+    const list = isWeView ? getActiveWeShortcuts(model) : model.shortcuts;
+    if (list.length === 0) {
+      if (isWeView) {
+        const emptyWe = state.weFilterMode === "all"
+          ? "Aucune saisie ST, DT ou JFT enregistrée sur l'année."
+          : "Aucune candidature WE ou jour férié (ST, DT, JFT) en attente d'arbitrage.";
+        shortcutsListEl.innerHTML = '<span class="shortcut-empty">' + escapeHtml(emptyWe) + "</span>";
+      } else {
+        shortcutsListEl.innerHTML = '<span class="shortcut-empty">Aucune demande en attente ou d\\'annulation à arbitrer.</span>';
+      }
       return;
     }
     const visSet = new Set(visibleDays);
-    shortcutsListEl.innerHTML = model.shortcuts.map(sc => {
+    shortcutsListEl.innerHTML = list.map(sc => {
       const isActive = sc.days.some(d => visSet.has(d));
       const cls = ["shortcut-pill"];
       if (isActive) cls.push("active");
       if (sc.hasAlert) cls.push("has-alert");
+      if (isWeView) {
+        let badgesHtml = "";
+        if (sc.hasPending) {
+          badgesHtml = sc.hasConflict
+            ? ' <span class="shortcut-we-conflict-dot">Conflit</span>'
+            : ' <span class="shortcut-we-ok-dot">Sans conflit</span>';
+        }
+        const sitePart = sc.brigadeSummary ? (" · " + sc.brigadeSummary) : "";
+        const candTxt = sc.reqCount > 0 ? (" · " + sc.reqCount + " cand.") : "";
+        const tip = "Validés : " + sc.valSummary + (sc.brigadeSummary ? (" (" + sc.brigadeSummary + ")") : "") + " · " + sc.reqCount + " en attente · " + sc.allReqCount + " position(s) au total";
+        return '<button type="button" class="' + cls.join(" ") + '" data-jump="' + escapeHtml(sc.jumpIso) + '" data-scid="' + escapeHtml(sc.id) + '" title="' + escapeHtml(tip) + '">'
+          + escapeHtml(sc.label)
+          + ' <span class="shortcut-count">' + escapeHtml(sc.valSummary + sitePart + candTxt) + "</span>"
+          + badgesHtml
+          + "</button>";
+      }
       const alertHtml = sc.hasAlert ? '<span class="shortcut-alert-dot">Alerte</span>' : "";
       return '<button type="button" class="' + cls.join(" ") + '" data-jump="' + escapeHtml(sc.jumpIso) + '" data-scid="' + escapeHtml(sc.id) + '">'
         + escapeHtml(sc.label)
@@ -1953,25 +2453,48 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       const vacAttr = dm.vac ? ' title="' + escapeHtml(dm.vac.libelle) + '"' : "";
       rowDays += '<th class="' + thCls.join(" ") + '"' + vacAttr + '><button type="button" class="day-hdr-btn" data-day="' + dayIso + '"><span>' + dayLabel + "</span>" + opsHtml + "</button></th>";
 
+      const isWeView = state.activeView === "we_feries";
       const effCls = [];
-      if (dm.hasArbitrageAlert) effCls.push("eff-cell-alert");
-      else if (!dm.isWorkday && !dm.hasPendingOrAnnul) effCls.push("eff-cell-we");
-      else if (dm.isWorkday && dm.proj.global !== dm.act.global && dm.proj.global === model.seuils.global) effCls.push("eff-cell-warn");
-
-      const actTxt = fmtHalfNum(dm.act.global);
-      const projTxt = fmtHalfNum(dm.proj.global);
-      const mainEff = dm.proj.global !== dm.act.global ? (actTxt + " → " + projTxt) : actTxt;
-
+      let mainEff = "";
       let subEff = "";
-      if (dm.isWorkday) {
-        const parts = (model.activeSites || []).map(s => {
-          const sCls = dm.alertSites && dm.alertSites[s] ? "eff-sub-bad" : "";
-          const init = escapeHtml(s.slice(0, 1).toUpperCase());
-          return '<span class="' + sCls + '">' + init + ":" + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0) + "</span>";
-        });
-        subEff = parts.length >= 2 ? ('<div class="eff-sub">' + parts.join(" ") + "</div>") : "";
+      if (isWeView) {
+        if (dm.weHasAlert) effCls.push("eff-cell-alert");
+        else if (!dm.isWorkday && !dm.hasWePendingOrAnnul) effCls.push("eff-cell-we");
+        else if (!dm.isWorkday && dm.weValidCount >= dm.weTarget) effCls.push("eff-cell-warn");
+
+        if (!dm.isWorkday || dm.hasWePendingOrAnnul) {
+          const valTxt = fmtHalfNum(dm.weValidCount);
+          const projWeTxt = fmtHalfNum(dm.weProj.global);
+          mainEff = dm.weProj.global !== dm.weValidCount ? (valTxt + " → " + projWeTxt) : valTxt;
+          const sitesListEff = model.activeSites || [];
+          const siteStr = sitesListEff.length >= 2
+            ? (" · " + sitesListEff.map(s => siteAbbr(s, sitesListEff) + ":" + ((dm.weValidBySite && dm.weValidBySite[s]) || 0)).join(" "))
+            : "";
+          subEff = '<div class="eff-sub">Cible ' + fmtHalfNum(dm.weTarget) + escapeHtml(siteStr) + "</div>";
+        } else {
+          mainEff = fmtHalfNum(dm.act.global);
+          subEff = '<div class="eff-sub">Sem.</div>';
+        }
       } else {
-        subEff = '<div class="eff-sub">' + (dm.isFerie ? "JF" : "WE") + "</div>";
+        if (dm.hasArbitrageAlert) effCls.push("eff-cell-alert");
+        else if (!dm.isWorkday && !dm.hasPendingOrAnnul) effCls.push("eff-cell-we");
+        else if (dm.isWorkday && dm.proj.global !== dm.act.global && dm.proj.global === model.seuils.global) effCls.push("eff-cell-warn");
+
+        const actTxt = fmtHalfNum(dm.act.global);
+        const projTxt = fmtHalfNum(dm.proj.global);
+        mainEff = dm.proj.global !== dm.act.global ? (actTxt + " → " + projTxt) : actTxt;
+
+        if (dm.isWorkday) {
+          const sitesListEff = model.activeSites || [];
+          const parts = sitesListEff.map(s => {
+            const sCls = dm.alertSites && dm.alertSites[s] ? "eff-sub-bad" : "";
+            const init = escapeHtml(siteAbbr(s, sitesListEff));
+            return '<span class="' + sCls + '">' + init + ":" + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0) + "</span>";
+          });
+          subEff = parts.length >= 2 ? ('<div class="eff-sub">' + parts.join(" ") + "</div>") : "";
+        } else {
+          subEff = '<div class="eff-sub">' + (dm.isFerie ? "JF" : "WE") + "</div>";
+        }
       }
       rowEff += '<th class="' + effCls.join(" ") + '"><div class="eff-main">' + mainEff + "</div>" + subEff + "</th>";
     }
@@ -2012,7 +2535,8 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           else if (dm.vac) tdCls.push("cell-vac");
           if (state.selectedDayIso === dayIso) tdCls.push("cell-selected-day");
 
-          const reqs = model.reqsByAgentDay.get(ag.Code + "|" + dayIso) || [];
+          const activeReqsMap = state.activeView === "we_feries" ? (model.weAllReqsByAgentDay || model.weReqsByAgentDay) : model.reqsByAgentDay;
+          const reqs = activeReqsMap.get(ag.Code + "|" + dayIso) || [];
           const slots = dm.actSlotsByCode.get(ag.Code) || ["", ""];
           const s0 = slots[0] || "";
           const s1 = slots[1] || "";
@@ -2024,16 +2548,21 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
             const isSel = state.selectedReqId === primary.id ? " req-btn-selected" : "";
             const hasEvConflict = primary.eventConflicts.some(c => c.dayIso === dayIso);
             const hasSeuilAlert = primary.thresholdAlertDays.some(a => a.dayIso === dayIso);
+            const isWeValidatedRow = state.activeView === "we_feries" && primary.statut === "Validée" && !primary.annulationDemandee;
             let btnCls = "req-btn ";
             if (primary.annulationDemandee) btnCls += "req-btn-annul";
-            else if (hasEvConflict || hasSeuilAlert) btnCls += "req-btn-alert";
+            else if (isWeValidatedRow) btnCls += "req-btn-we-valid";
+            else if (hasEvConflict || hasSeuilAlert || (state.activeView === "we_feries" && dm.weHasConflict)) btnCls += "req-btn-alert";
             else btnCls += "req-btn-pending";
 
             const codeTxt = displayCodeForCreneau(primary.motif, primary.creneau);
-            const tag = primary.annulationDemandee ? "Annul." : (hasEvConflict ? "⚡" : (hasSeuilAlert ? "⚠️" : ""));
+            const tag = primary.annulationDemandee
+              ? "Annul."
+              : (isWeValidatedRow ? "✓" : (hasEvConflict ? "⚡" : ((hasSeuilAlert || (state.activeView === "we_feries" && dm.weHasConflict)) ? "⚠️" : "")));
             const labelTxt = (tag ? tag + " " : "") + codeTxt + extra;
-            const tipParts = [ag.Nom + " : " + codeTxt + " (" + primary.creneau + ")"];
+            const tipParts = [ag.Nom + " : " + codeTxt + " (" + primary.creneau + ") · " + primary.statut];
             if (primary.annulationDemandee) tipParts.push("Annulation demandée");
+            if (state.activeView === "we_feries" && dm.weHasConflict) tipParts.push("Conflit : " + dm.weTotalCandidatesCount + " candidats pour cible " + dm.weTarget);
             if (hasEvConflict) tipParts.push("Conflit opération collective");
             if (hasSeuilAlert) tipParts.push("Passage sous seuil d'effectif");
             cellHtml = '<button type="button" class="' + btnCls + isSel + '" data-reqid="' + primary.id + '" data-day="' + dayIso + '" title="' + escapeHtml(tipParts.join(" · ")) + '">' + escapeHtml(labelTxt) + "</button>";
@@ -2083,7 +2612,10 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
   function renderComparisonCard(model, req, isPrimary, rankNum) {
     const isSaving = state.savingIds.has(req.id);
+    const isWeReq = Boolean(req.weContext) || req.typeDemande === "WE / Férié" || WE_FERIES_SET.has(normCode(req.motif));
     const brigCls = model.siteBadgeClass ? model.siteBadgeClass(req.brigade) : "brig-site-def";
+    const showSiteBadge = (model.activeSites || []).length >= 2 && Boolean(req.brigade);
+    const siteTagHtml = showSiteBadge ? '<span class="brig-tag ' + brigCls + '">' + escapeHtml(req.brigade) + "</span>" : "";
     const statusChip = req.annulationDemandee
       ? '<span class="status-chip chip-annul">Annulation demandée</span>'
       : (req.statut === "En attente"
@@ -2092,7 +2624,21 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           ? '<span class="status-chip chip-valid">Validée</span>'
           : '<span class="status-chip chip-refused">Refusée</span>'));
 
-    const rankHtml = rankNum ? '<span class="rank-chip">' + (rankNum === 1 ? "1er dépôt" : rankNum + "e dépôt") + "</span>" : "";
+    const rankHtml = rankNum
+      ? '<span class="rank-chip">' + (isWeReq ? (rankNum === 1 ? "1er équité" : rankNum + "e équité") : (rankNum === 1 ? "1er dépôt" : rankNum + "e dépôt")) + "</span>"
+      : "";
+
+    let weScopeHtml = "";
+    if (isWeReq && req.weContext) {
+      const scopeCls = req.weContext.isFullWeekend ? "we-scope-chip" : "we-scope-chip is-single";
+      weScopeHtml += '<span class="' + scopeCls + '">' + escapeHtml(req.weContext.scopeLabel) + "</span>";
+      if (req.weContext.astreintesOnWe.length > 0) {
+        weScopeHtml += '<span class="we-warn-chip" title="' + escapeHtml(req.weContext.astreintesOnWe.join(", ")) + '">Astreinte WE</span>';
+      }
+      if (req.weContext.absencesOnWe.length > 0) {
+        weScopeHtml += '<span class="we-warn-chip" title="' + escapeHtml(req.weContext.absencesOnWe.join(", ")) + '">Absence WE</span>';
+      }
+    }
 
     let conflictsHtml = "";
     const conflictItems = [];
@@ -2101,6 +2647,14 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     }
     for (const ev of req.eventConflicts) {
       conflictItems.push("Mobilisé sur « " + ev.label + " » le " + formatShortDateFr(ev.dayIso) + " (" + ev.creneau + ")");
+    }
+    if (isWeReq && req.weContext) {
+      if (req.weContext.astreintesOnWe.length > 0) {
+        conflictItems.push("Astreinte déjà posée sur ce week-end : " + req.weContext.astreintesOnWe.join(", "));
+      }
+      if (req.weContext.absencesOnWe.length > 0) {
+        conflictItems.push("Absence ou congé sur ce week-end : " + req.weContext.absencesOnWe.join(", "));
+      }
     }
     if (conflictItems.length > 0) {
       conflictsHtml = '<div class="conflict-box"><strong>Points d\\'attention :</strong><ul>'
@@ -2111,7 +2665,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     let gainHtml = "";
     if (req.annulationDemandee) {
       const perDayGain = (req.creneau === "Matin uniquement" || req.creneau === "Après-midi uniquement") ? 0.5 : 1;
-      gainHtml = '<div class="gain-box">Confirmer l\\'annulation libère +' + fmtHalfNum(perDayGain) + " agent(s) par jour concerné.</div>";
+      gainHtml = isWeReq
+        ? '<div class="gain-box">Confirmer l\\'annulation retire ' + fmtHalfNum(perDayGain) + " agent(s) de la permanence sur la journée concernée.</div>"
+        : '<div class="gain-box">Confirmer l\\'annulation libère +' + fmtHalfNum(perDayGain) + " agent(s) par jour concerné.</div>";
     }
 
     const vacInfo = model.vacStatsByAgent.get(req.agent) || { total: 0, details: [] };
@@ -2128,10 +2684,11 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
     let actionsHtml = "";
     if (req.annulationDemandee) {
+      const keepLabel = isWeReq ? "Maintenir la permanence" : "Maintenir le congé";
       actionsHtml = '<input type="text" class="refus-input" id="motifInput-' + req.id + '" placeholder="Précision éventuelle (facultatif)" value="' + escapeHtml(req.motifRefus) + '">'
         + '<div class="action-row">'
         + '<button type="button" class="btn-act btn-annul-confirm" data-action="confirm-annul" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Confirmer l'annulation</button>"
-        + '<button type="button" class="btn-act btn-keep" data-action="keep-leave" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Maintenir le congé</button>"
+        + '<button type="button" class="btn-act btn-keep" data-action="keep-leave" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">" + keepLabel + "</button>"
         + "</div>";
     } else if (req.statut === "En attente") {
       actionsHtml = '<input type="text" class="refus-input" id="motifInput-' + req.id + '" placeholder="Motif du refus (facultatif, visible par l\\'agent)" value="' + escapeHtml(req.motifRefus) + '">'
@@ -2139,23 +2696,37 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         + '<button type="button" class="btn-act btn-accept" data-action="validate" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Valider</button>"
         + '<button type="button" class="btn-act btn-refuse" data-action="refuse" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Refuser</button>"
         + "</div>";
+    } else if (isWeReq && req.statut === "Validée") {
+      actionsHtml = '<input type="text" class="refus-input" id="motifInput-' + req.id + '" placeholder="Motif du refus (facultatif, visible par l\\'agent)" value="' + escapeHtml(req.motifRefus) + '">'
+        + '<div class="action-row">'
+        + '<button type="button" class="btn-act btn-refuse" data-action="refuse" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Refuser</button>"
+        + '<button type="button" class="btn-act btn-keep" data-action="set-pending" data-reqid="' + req.id + '"' + (isSaving ? " disabled" : "") + ">Repasser en attente</button>"
+        + "</div>";
     }
+
+    const equityHtml = isWeReq
+      ? '<div class="equity-grid">'
+        + '<div class="equity-row"><span class="equity-k">WE et fériés validés (2027)</span><span class="equity-v"><strong>' + fmtHalfNum(weTot) + " j</strong> (ST " + syn.st + ", DT " + syn.dt + ", JFT " + syn.jft + ")</span></div>"
+        + '<div class="equity-row"><span class="equity-k">Astreintes validées (2027)</span><span class="equity-v"><strong>' + fmtHalfNum(astTot) + " j</strong> (ASEN " + syn.asen + ", ASIE " + syn.asie + ")</span></div>"
+        + '<div class="equity-row"><span class="equity-k">Dépôt et commentaire</span><span class="equity-v">' + escapeHtml(formatDateTimeParis(req.dateSaisieTs)) + commentTxt + "</span></div>"
+        + "</div>"
+      : '<div class="equity-grid">'
+        + '<div class="equity-row"><span class="equity-k">Dépôt et commentaire</span><span class="equity-v">' + escapeHtml(formatDateTimeParis(req.dateSaisieTs)) + commentTxt + "</span></div>"
+        + '<div class="equity-row"><span class="equity-k">Congés sur vacances scolaires</span><span class="equity-v"><strong>' + fmtHalfNum(vacInfo.total) + " j</strong>" + escapeHtml(vacDetailTxt) + "</span></div>"
+        + '<div class="equity-row"><span class="equity-k">Sujétions assurées (2027)</span><span class="equity-v">' + escapeHtml(sujTxt) + "</span></div>"
+        + "</div>";
 
     return '<div class="req-card' + (isPrimary ? " req-card-primary" : "") + '">'
       + '<div class="req-card-head">'
       + '<div class="req-agent-title"><span>' + escapeHtml(req.agent) + '</span>'
-      + '<span class="brig-tag ' + brigCls + '">' + escapeHtml(req.brigade || "service") + "</span>"
+      + siteTagHtml
       + rankHtml + "</div>"
       + statusChip
       + "</div>"
-      + '<div class="req-meta"><strong>' + escapeHtml(displayCodeForCreneau(req.motif, req.creneau)) + "</strong> — " + escapeHtml(formatPeriodText(req)) + "</div>"
+      + '<div class="req-meta"><strong>' + escapeHtml(displayCodeForCreneau(req.motif, req.creneau)) + "</strong> — " + escapeHtml(formatPeriodText(req)) + weScopeHtml + "</div>"
       + gainHtml
       + conflictsHtml
-      + '<div class="equity-grid">'
-      + '<div class="equity-row"><span class="equity-k">Dépôt et commentaire</span><span class="equity-v">' + escapeHtml(formatDateTimeParis(req.dateSaisieTs)) + commentTxt + "</span></div>"
-      + '<div class="equity-row"><span class="equity-k">Congés sur vacances scolaires</span><span class="equity-v"><strong>' + fmtHalfNum(vacInfo.total) + " j</strong>" + escapeHtml(vacDetailTxt) + "</span></div>"
-      + '<div class="equity-row"><span class="equity-k">Sujétions assurées (2027)</span><span class="equity-v">' + escapeHtml(sujTxt) + "</span></div>"
-      + "</div>"
+      + equityHtml
       + actionsHtml
       + "</div>";
   }
@@ -2190,30 +2761,52 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       return;
     }
 
+    const isWeView = state.activeView === "we_feries";
+    const pool = isWeView ? (model.weFeriesAll || model.weFeriesToArbitrate || []) : model.requestsToArbitrate;
+    const getWeTotalForReq = (r) => {
+      const syn = model.syntheseByCode.get(r.codeAgent) || model.syntheseByNom.get(r.agent) || { st: 0, dt: 0, jft: 0 };
+      return Number(syn.st || 0) + Number(syn.dt || 0) + Number(syn.jft || 0);
+    };
+    const compareWeCandidates = (a, b) => {
+      const diff = getWeTotalForReq(a) - getWeTotalForReq(b);
+      if (diff !== 0) return diff;
+      return compareByDepositOrder(a, b);
+    };
+    const sortFn = isWeView ? compareWeCandidates : compareByDepositOrder;
+
     let primaryReq = null;
     let list = [];
+    let summaryDays = [];
     if (state.panelMode === "request" && state.selectedReqId !== null) {
-      primaryReq = model.requestsToArbitrate.find(r => r.id === state.selectedReqId) || null;
+      primaryReq = pool.find(r => r.id === state.selectedReqId) || null;
       if (primaryReq) {
         const targetDays = new Set(primaryReq.coveredDays);
-        const concurrents = model.requestsToArbitrate.filter(r =>
+        summaryDays = primaryReq.coveredDays.slice();
+        const concurrents = pool.filter(r =>
           r.id !== primaryReq.id && r.coveredDays.some(d => targetDays.has(d))
         );
-        concurrents.sort(compareByDepositOrder);
+        concurrents.sort(sortFn);
         list = [primaryReq, ...concurrents];
-        panelTitleEl.textContent = "Arbitrage : " + primaryReq.agent;
+        panelTitleEl.textContent = (isWeView ? "Arbitrage WE/JF : " : "Arbitrage : ") + primaryReq.agent;
         panelSubEl.textContent = list.length > 1
-          ? list.length + " demandes sur la même période (comparatif par ancienneté de dépôt)"
-          : "Aucune autre demande en attente sur ces dates";
+          ? list.length + (isWeView ? " candidatures sur la même date (tri par équité WE/JF puis dépôt)" : " demandes sur la même période (comparatif par ancienneté de dépôt)")
+          : (isWeView ? "Seule candidature en attente sur cette date" : "Aucune autre demande en attente sur ces dates");
       }
     }
 
     if (!primaryReq && state.selectedDayIso) {
       const dm = model.computeDayMetrics(state.selectedDayIso);
-      list = [...dm.dayPending, ...dm.dayAnnul].sort(compareByDepositOrder);
-      panelTitleEl.textContent = "Situation du " + formatDateFr(state.selectedDayIso);
-      panelSubEl.textContent = "Effectif actuel " + fmtHalfNum(dm.act.global) + " · projeté " + fmtHalfNum(dm.proj.global)
-        + (dm.isWorkday && (model.activeSites || []).length >= 2 ? " (" + model.activeSites.map(s => s + " " + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0)).join(", ") + ")" : "");
+      summaryDays = [state.selectedDayIso];
+      list = (isWeView ? [...dm.dayWePending, ...dm.dayWeAnnul, ...(dm.dayWeValidated || [])] : [...dm.dayPending, ...dm.dayAnnul]).sort(sortFn);
+      panelTitleEl.textContent = (isWeView ? "Permanence du " : "Situation du ") + formatDateFr(state.selectedDayIso);
+      const sitesListSub = model.activeSites || [];
+      const weSiteDetailSub = sitesListSub.length >= 2
+        ? (" · " + sitesListSub.map(s => s + " " + ((dm.weValidBySite && dm.weValidBySite[s]) || 0)).join(", "))
+        : "";
+      panelSubEl.textContent = isWeView
+        ? (dm.weValidCount + " / " + fmtHalfNum(dm.weTarget) + " validé(s)" + weSiteDetailSub + " · " + list.length + " position(s)")
+        : ("Effectif actuel " + fmtHalfNum(dm.act.global) + " · projeté " + fmtHalfNum(dm.proj.global)
+          + (dm.isWorkday && sitesListSub.length >= 2 ? " (" + sitesListSub.map(s => s + " " + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0)).join(", ") + ")" : ""));
     }
 
     if (list.length === 0 && !state.selectedDayIso) {
@@ -2222,19 +2815,71 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       return;
     }
 
+    let weSummaryHtml = "";
+    if (isWeView && summaryDays.length > 0) {
+      const refDay = state.selectedDayIso && summaryDays.includes(state.selectedDayIso) ? state.selectedDayIso : summaryDays[0];
+      const dm = model.computeDayMetrics(refDay);
+      const sitesListSum = model.activeSites || [];
+      const hasMultiSites = sitesListSum.length >= 2;
+      const valListTxt = dm.weValidatedAgents.length > 0
+        ? dm.weValidatedAgents.map(a => a.nom + " (" + (hasMultiSites && a.brigade ? (a.brigade + " · ") : "") + a.motif + ")").join(", ")
+        : "Aucun agent validé pour le moment";
+      const astListTxt = dm.weAstreinteAgents.length > 0
+        ? dm.weAstreinteAgents.map(a => a.nom + " (" + a.motif + ")").join(", ")
+        : "Aucune astreinte renseignée";
+      const sumCls = dm.weHasAlert ? "we-summary-box we-summary-alert" : "we-summary-box";
+      const clusterSc = (model.weShortcutsAll || []).find(sc => sc.days.includes(refDay));
+      const weWindowDays = clusterSc ? clusterSc.days : [refDay];
+      const batchMap = new Map();
+      let canBatchValidate = true;
+      for (const wdIso of weWindowDays) {
+        const wdm = model.computeDayMetrics(wdIso);
+        if (wdm.weTotalCandidatesCount > wdm.weTarget) {
+          canBatchValidate = false;
+        }
+        for (const pr of (wdm.dayWePending || [])) {
+          if (pr.statut === "En attente" && !pr.annulationDemandee) {
+            batchMap.set(pr.id, pr);
+          }
+        }
+      }
+      const batchReqs = Array.from(batchMap.values());
+      let batchBtnHtml = "";
+      if (canBatchValidate && batchReqs.length > 0) {
+        const idsAttr = batchReqs.map(r => r.id).join(",");
+        const isSavingBatch = batchReqs.some(r => state.savingIds.has(r.id));
+        const batchLbl = weWindowDays.length > 1
+          ? ("Valider tout le week-end (" + batchReqs.length + (batchReqs.length > 1 ? " vœux)" : " vœu)"))
+          : ("Valider " + (batchReqs.length > 1 ? ("les " + batchReqs.length + " vœux") : "ce vœu"));
+        batchBtnHtml = '<button type="button" class="btn-act btn-batch-we" data-action="validate-we-batch" data-reqids="' + idsAttr + '"' + (isSavingBatch ? " disabled" : "") + ">" + escapeHtml(batchLbl) + "</button>";
+      }
+      const siteDetailSum = hasMultiSites
+        ? (" (" + sitesListSum.map(s => s + " " + ((dm.weValidBySite && dm.weValidBySite[s]) || 0)).join(", ") + ")")
+        : "";
+      weSummaryHtml = '<div class="' + sumCls + '">'
+        + '<div class="we-summary-title">Couverture du ' + escapeHtml(formatDateFr(refDay)) + " : " + dm.weValidCount + " / " + fmtHalfNum(dm.weTarget) + " validé(s)" + escapeHtml(siteDetailSum) + "</div>"
+        + '<div class="we-summary-line"><strong>Déjà validés :</strong> ' + escapeHtml(valListTxt) + "</div>"
+        + '<div class="we-summary-line"><strong>Astreintes (hors validation) :</strong> ' + escapeHtml(astListTxt) + "</div>"
+        + batchBtnHtml
+        + "</div>";
+    }
+
     sidePanelEl.classList.remove("hidden");
     if (list.length === 0) {
       const dm = model.computeDayMetrics(state.selectedDayIso);
       const evHtml = dm.dayEvents.length > 0
         ? '<div class="req-card"><strong>Opérations collectives du jour :</strong><ul>' + dm.dayEvents.map(e => "<li>" + escapeHtml(e.label) + " (" + escapeHtml(e.creneau) + ")</li>").join("") + "</ul></div>"
         : "";
-      panelBodyEl.innerHTML = evHtml + '<div class="req-card" style="color:#475569;">Aucune demande de congé ou d\\'annulation à arbitrer pour cette journée.</div>';
+      const emptyTxt = isWeView
+        ? "Aucune candidature WE ou jour férié (ST, DT, JFT) à arbitrer pour cette journée."
+        : "Aucune demande de congé ou d'annulation à arbitrer pour cette journée.";
+      panelBodyEl.innerHTML = weSummaryHtml + evHtml + '<div class="req-card" style="color:#475569;">' + emptyTxt + "</div>";
       return;
     }
 
-    const byDeposit = list.slice().sort(compareByDepositOrder);
-    const rankById = new Map(byDeposit.map((r, i) => [r.id, i + 1]));
-    panelBodyEl.innerHTML = list.map(r =>
+    const byRank = list.slice().sort(sortFn);
+    const rankById = new Map(byRank.map((r, i) => [r.id, i + 1]));
+    panelBodyEl.innerHTML = weSummaryHtml + list.map(r =>
       renderComparisonCard(model, r, primaryReq && r.id === primaryReq.id, list.length > 1 ? rankById.get(r.id) : null)
     ).join("");
   }
@@ -2266,8 +2911,8 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       ? "Validation hiérarchique active"
       : "Mode prévisionnel libre actif";
     validationModeTextEl.textContent = active
-      ? "Les congés et changements de rythme sont soumis à arbitrage."
-      : "Les nouvelles absences et options de rythme sont validées automatiquement (Saisie prévisionnelle).";
+      ? "Les congés, week-ends/fériés travaillés (ST, DT, JFT) et changements de rythme sont soumis à arbitrage."
+      : "Les congés et rythmes sont validés d'office (mode prévisionnel) · Les week-ends et fériés travaillés (ST, DT, JFT) restent soumis à arbitrage.";
     btnToggleValidationEl.disabled = Boolean(state.togglingValidation);
     btnToggleValidationEl.textContent = state.togglingValidation
       ? "Mise à jour..."
@@ -2382,6 +3027,8 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     renderValidationModeBar(state.data);
 
     const isRy = state.activeView === "rythmes";
+    const isWe = state.activeView === "we_feries";
+    if (weFilterBarEl) weFilterBarEl.classList.toggle("hidden", !isWe);
     if (shortcutsBarEl) shortcutsBarEl.classList.toggle("hidden", isRy);
     if (legendBarEl) legendBarEl.classList.toggle("hidden", isRy);
     if (windowModeGroupEl) windowModeGroupEl.classList.toggle("hidden", isRy);
@@ -2404,9 +3051,60 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     }
   }
 
+  async function applyBatchValidateWe(reqIds) {
+    if (!state.data || !Array.isArray(reqIds) || reqIds.length === 0) return;
+    const allPool = state.data.allRequestsToArbitrate || state.data.requestsToArbitrate;
+    const targets = reqIds
+      .map(id => allPool.find(r => r.id === id))
+      .filter(r => r && r.statut === "En attente" && !r.annulationDemandee && !state.savingIds.has(r.id));
+    if (targets.length === 0) return;
+
+    const actions = [];
+    const decEntries = [];
+    for (const req of targets) {
+      state.savingIds.add(req.id);
+      actions.push(["UpdateRecord", "Demandes_Periodes", req.id, {
+        Statut_Validation: "Validée",
+        Motif_Refus: "",
+        Annulation_Demandee: false,
+      }]);
+      decEntries.push({
+        id: req.id,
+        agent: req.agent,
+        motif: displayCodeForCreneau(req.motif, req.creneau),
+        periodLabel: formatPeriodText(req),
+        actionCode: "validate",
+        actionLabel: "Validée",
+        previousFields: {
+          Statut_Validation: req.statut,
+          Motif_Refus: req.motifRefus,
+          Annulation_Demandee: req.annulationDemandee,
+        },
+      });
+    }
+    renderSidePanel(state.data);
+    try {
+      await grist.docApi.applyUserActions(actions);
+      for (const entry of decEntries) {
+        state.recentDecisions.push(entry);
+      }
+      await loadAllData(true);
+      showToast(targets.length + (targets.length > 1 ? " vœux WE/férié validés." : " vœu WE/férié validé."), true);
+    } catch (err) {
+      errorBoxEl.textContent = "Échec de la validation groupée : " + (err && (err.message || String(err)));
+      errorBoxEl.classList.remove("hidden");
+    } finally {
+      for (const req of targets) {
+        state.savingIds.delete(req.id);
+      }
+      if (state.data) renderSidePanel(state.data);
+    }
+  }
+
   async function applyDecision(reqId, actionCode) {
     if (!state.data) return;
-    const req = state.data.requestsToArbitrate.find(r => r.id === reqId);
+    const allPool = state.data.allRequestsToArbitrate || state.data.requestsToArbitrate;
+    const req = allPool.find(r => r.id === reqId);
     if (!req || state.savingIds.has(reqId)) return;
 
     const inputEl = document.getElementById("motifInput-" + reqId);
@@ -2436,6 +3134,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     } else if (actionCode === "keep-leave") {
       newFields = { Annulation_Demandee: false };
       actionLabel = "Congé maintenu";
+    } else if (actionCode === "set-pending") {
+      newFields = { Statut_Validation: "En attente", Motif_Refus: "", Annulation_Demandee: false };
+      actionLabel = "Repassée en attente";
     } else {
       return;
     }
@@ -2579,7 +3280,14 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
         if (!preserveWindow && !state.hasInitializedWindow) {
           state.hasInitializedWindow = true;
-          if (state.data.shortcuts.length > 0) {
+          const hasCongesToArb = state.data.shortcuts.length > 0;
+          const hasWeToArb = (state.data.weShortcuts || []).length > 0;
+          const isFreeMode = state.data.validationConfig && state.data.validationConfig.active === false;
+          if ((isFreeMode || !hasCongesToArb) && hasWeToArb) {
+            state.activeView = "we_feries";
+            const weTarget = state.data.weShortcuts.find(s => s.hasAlert) || state.data.weShortcuts[0];
+            state.windowStartIso = clamp2027(weTarget.jumpIso);
+          } else if (hasCongesToArb) {
             const target = state.data.shortcuts.find(s => s.hasAlert) || state.data.shortcuts[0];
             state.windowStartIso = clamp2027(target.jumpIso);
           } else {
@@ -2603,7 +3311,43 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
   viewModeBtns.forEach(btn => {
     btn.addEventListener("click", () => {
-      state.activeView = btn.dataset.view || "conges";
+      const nextView = btn.dataset.view || "conges";
+      if (state.activeView !== nextView) {
+        state.activeView = nextView;
+        if (state.panelMode !== "recent") {
+          state.panelMode = null;
+          state.selectedReqId = null;
+          state.selectedDayIso = null;
+        }
+        if (state.data && (nextView === "we_feries" || nextView === "conges")) {
+          const scList = nextView === "we_feries" ? getActiveWeShortcuts(state.data) : (state.data.shortcuts || []);
+          const visSet = new Set(getVisibleWindowDays());
+          const alreadyVisible = scList.some(sc => sc.days.some(d => visSet.has(d)));
+          if (!alreadyVisible && scList.length > 0) {
+            const target = scList.find(s => s.hasAlert) || scList[0];
+            state.windowStartIso = clamp2027(target.jumpIso);
+          }
+        }
+      }
+      renderAll();
+    });
+  });
+
+  weFilterBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      const nextFilter = btn.dataset.wefilter || "to_arbitrate";
+      if (state.weFilterMode !== nextFilter) {
+        state.weFilterMode = nextFilter;
+        if (state.data) {
+          const scList = getActiveWeShortcuts(state.data);
+          const visSet = new Set(getVisibleWindowDays());
+          const alreadyVisible = scList.some(sc => sc.days.some(d => visSet.has(d)));
+          if (!alreadyVisible && scList.length > 0) {
+            const target = scList.find(s => s.hasAlert) || scList[0];
+            state.windowStartIso = clamp2027(target.jumpIso);
+          }
+        }
+      }
       renderAll();
     });
   });
@@ -2719,6 +3463,14 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
   panelBodyEl.addEventListener("click", (ev) => {
     const actBtn = ev.target.closest("[data-action]");
     if (actBtn) {
+      if (actBtn.dataset.action === "validate-we-batch") {
+        const ids = String(actBtn.dataset.reqids || "")
+          .split(",")
+          .map(s => Number(s.trim()))
+          .filter(n => Number.isFinite(n) && n > 0);
+        applyBatchValidateWe(ids);
+        return;
+      }
       applyDecision(Number(actBtn.dataset.reqid), actBtn.dataset.action);
       return;
     }
@@ -2769,7 +3521,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     )
 
     return {
-        "_html": _wrap_arbitrage_html_doc("Arbitrage des congés", body_html),
+        "_html": _wrap_arbitrage_html_doc("Arbitrages", body_html),
         "_js": js_code.strip(),
     }
 

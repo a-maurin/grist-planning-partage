@@ -26,7 +26,7 @@ Les week-ends et jours fériés sont exclus automatiquement sur les périodes de
 
 Concernant les natures de saisie :
 1. L'onglet « Congé ou télétravail » regroupe les congés (`CA`, `CA n-1`, `RT`, `FRAC`, `RH`, `JOP`, `RC`), le télétravail (`JTEL`), les absences (`ASA`, `AM`, `TP`) et l'option « Effacer une saisie — Revenir à présent ». Sur une plage de plusieurs jours, les repos cycliques JOP et les demi-journées de temps partiel récurrent sont préservés automatiquement pour les congés annuels, RTT, fractionnements, repos compensateurs et ASA.
-2. L'onglet « Activité ou mission » propose la liste des activités configurées par votre service (`Formation`, `Réunion de service`, missions de terrain, appui technique, travaux de week-end et astreintes). Ces activités sont validées d'office ; celles cochées « Compte absent » dans les paramètres par l'encadrement retranchent l'agent des effectifs présents (journée ou demi-journée) tout en restant en déclaration directe.
+2. L'onglet « Activité ou mission » propose la liste des activités configurées par votre service (`Formation`, `Réunion de service`, missions de terrain, appui technique, travaux de week-end et astreintes). Les activités courantes et les astreintes (`ASEN`, `ASIE`) sont validées d'office ; celles cochées « Compte absent » dans les paramètres par l'encadrement retranchent l'agent des effectifs présents (journée ou demi-journée) tout en restant en déclaration directe. En revanche, les week-ends et jours fériés travaillés (`ST`, `DT`, `JFT`) saisis par un agent passent systématiquement en statut « En attente » pour arbitrage gestionnaire (y compris en mode prévisionnel libre) et apparaissent en pointillés (`ST ?`, `DT ?`, `JFT ?`) jusqu'à décision.
 
 ### Régler son rythme de travail et son temps partiel récurrent
 
@@ -45,14 +45,15 @@ Les fonctions d'administration sont regroupées sous le dossier « 🛡️ Espac
 
 ### Tableau de bord gestionnaires
 
-La page parente « 🛡️ Espace Gestionnaires » résume en temps réel le mode de validation actif, le nombre de congés en attente, de demandes d'annulation, de demandes de rythme ou temps partiel, les chevauchements détectés et les effectifs actifs répartis par implantation.
+La page parente « 🛡️ Espace Gestionnaires » résume en temps réel le mode de validation actif, le nombre de congés en attente, les vœux de week-ends et jours fériés travaillés (`ST`, `DT`, `JFT`) en attente, les demandes d'annulation, les demandes de rythme ou temps partiel, les chevauchements détectés et les effectifs actifs répartis par implantation.
 
-### Arbitrer les congés, les annulations et les rythmes
+### Arbitrer les congés, les week-ends/fériés travaillés et les rythmes
 
-La page « ⚖️ Arbitrage des congés » réunit en un écran unique toute l'instruction :
+La page « ⚖️ Arbitrages » réunit en un écran unique toute l'instruction :
 1. L'onglet « Congés à arbitrer » affiche la frise chronologique par implantation avec les effectifs projetés, les conflits éventuels avec des opérations collectives ou les seuils de sécurité, le panneau comparatif par ancienneté de dépôt et les boutons de validation, refus avec motif ou traitement des annulations (avec fonction de retour arrière sur les décisions récentes).
-2. L'onglet « Rythmes et temps partiel » affiche côte à côte la situation actuelle et le souhait demandé pour chaque agent en attente, avec validation ou refus en un clic.
-3. Le bandeau supérieur permet de basculer à tout moment entre le mode saisie prévisionnelle libre et le mode validation hiérarchique active.
+2. L'onglet « WE et fériés » (ouvert directement lorsque le mode prévisionnel libre est actif) regroupe les candidatures `ST`, `DT` et `JFT` avec deux modes d'affichage (« À arbitrer » avec pastilles `Conflit` ou `Sans conflit` selon le seuil de permanence, et « Tous les WE et fériés » pour revoir une date déjà validée). Le panneau comparatif trie les candidats par équité annuelle (`ST + DT + JFT` validés) puis date de dépôt, affiche la ventilation par site (en configuration multi-sites), la portée (`WE complet (ST + DT)` ou journée seule), les astreintes ou absences sur le même week-end et un bouton rapide « Valider tout le week-end » lorsqu'il n'y a pas de conflit.
+3. L'onglet « Rythmes et temps partiel » affiche côte à côte la situation actuelle et le souhait demandé pour chaque agent en attente, avec validation ou refus en un clic.
+4. Le bandeau supérieur permet de basculer à tout moment entre le mode saisie prévisionnelle libre (applicable aux congés et rythmes uniquement ; les `ST`, `DT` et `JFT` restent toujours soumis à arbitrage) et le mode validation hiérarchique active.
 
 ### Consulter l'historique, saisir pour un tiers et gérer les opérations
 

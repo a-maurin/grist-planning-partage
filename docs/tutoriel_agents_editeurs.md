@@ -22,7 +22,7 @@ Dans le formulaire (sur « 📅 Planning partagé » ou « 📝 Déclarer une ac
 
 1. Indiquez la date de début dans l'année du planning et laissez la date de fin vide pour une journée ou demi-journée isolée. Sur plusieurs jours, les week-ends et jours fériés sont exclus automatiquement (ne cochez l'inclusion que pour un week-end ou férié travaillé).
 2. Choisissez le créneau (`Journée entière`, `Matin uniquement` ou `Après-midi uniquement`).
-3. Sélectionnez l'onglet « Congé ou télétravail » (motifs `CA`, `CA n-1`, `RT`, `FRAC`, `RH`, `JOP`, `RC`, `JTEL`, `ASA`, `AM`, `TP`) ou l'onglet « Activité ou mission » (missions de terrain, réunions, formations, appui technique, astreintes et travaux week-end). Les activités de service et `JTEL` sont validées d'office.
+3. Sélectionnez l'onglet « Congé ou télétravail » (motifs `CA`, `CA n-1`, `RT`, `FRAC`, `RH`, `JOP`, `RC`, `JTEL`, `ASA`, `AM`, `TP`) ou l'onglet « Activité ou mission » (missions de terrain, réunions, formations, appui technique, astreintes et travaux week-end). Les activités de service, les astreintes (`ASEN`, `ASIE`) et `JTEL` sont validées d'office ; les week-ends et jours fériés travaillés (`ST`, `DT`, `JFT`) sont en revanche toujours soumis à arbitrage gestionnaire (même en période de saisie prévisionnelle) et s'affichent en pointillés (`ST ?`, `DT ?`, `JFT ?`) jusqu'à validation.
 4. En cas de période multi-jours sur un congé courant (`CA`, `CA n-1`, `RT`, `FRAC`, `RC`, `ASA`), vos JOP et vos demi-journées de temps partiel récurrent sont préservés automatiquement.
 5. Si vous saisissez une période qui chevauche une déclaration déjà enregistrée sur la même demi-journée, le formulaire propose soit de remplacer une saisie encore modifiable, soit de passer par « 📋 Mes saisies » pour demander l'annulation d'un congé déjà validé.
 
@@ -31,5 +31,5 @@ Dans le formulaire (sur « 📅 Planning partagé » ou « 📝 Déclarer une ac
 À droite de la page « 👤 Mon espace », utilisez les pastilles (`Tout`, `Congés`, `Activités`, `En attente`, `Refusées`), le menu de tri et la barre de recherche pour retrouver une déclaration :
 
 1. Pour une activité, une demande encore « En attente » ou un congé posé en mode prévisionnel libre, cliquez sur **Modifier** ou sur **Supprimer** (avec confirmation en ligne).
-2. Pour un congé déjà validé par un gestionnaire, cliquez sur **Demander l'annulation** (ou sur **Retirer ma demande d'annulation** tant qu'elle n'a pas été arbitrée).
+2. Pour un congé ou un week-end/jour férié travaillé (`ST`, `DT`, `JFT`) déjà validé par un gestionnaire, cliquez sur **Demander l'annulation** (ou sur **Retirer ma demande d'annulation** tant qu'elle n'a pas été arbitrée).
 3. Pour effacer ponctuellement un événement collectif, un JOP ou un créneau de temps partiel automatique sur une date précise, choisissez « Effacer une saisie — Revenir à présent » dans le formulaire de déclaration sur la date et le créneau concernés.
