@@ -9,7 +9,6 @@ import json
 from config import PLANNING_ANNEE, SITES_NOMS
 from widgets.formulaire_html import (
     CASE_VIDE_CODE,
-    CASE_VIDE_LABEL,
     COMMON_JS_HELPERS,
     CONGES_NECESSITANT_VALIDATION,
     CRENEAUX_CHOICES,
@@ -334,34 +333,60 @@ html, body {
   padding: 12px 14px;
 }
 /* Styles du formulaire dans le tiroir */
-.tabs-3 {
+.tabs-2 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   background: #f1f5f9;
   padding: 3px;
   border-radius: 7px;
   margin-bottom: 8px;
 }
-.tab-btn-effacer.active {
-  color: #b91c1c;
-  background: #fff1f2;
-  box-shadow: 0 1px 2px rgba(185, 28, 28, 0.14);
+.pi-presence-section {
+  margin-bottom: 12px;
+  padding: 9px 10px;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #f0f9ff;
 }
-.effacer-box {
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  border-radius: 7px;
-  padding: 8px 10px;
-  color: #7c2d12;
+.pi-presence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pi-presence-reason {
+  font-size: 11px;
+  color: #0369a1;
+  line-height: 1.35;
+}
+.pi-presence-btn {
+  padding: 5px 10px;
+  border: 1px solid #0284c7;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0369a1;
+  font-family: inherit;
   font-size: 11.5px;
-  line-height: 1.4;
+  font-weight: 600;
+  cursor: pointer;
 }
-.effacer-box strong {
-  display: block;
-  margin-bottom: 3px;
-  color: #9a3412;
-  font-size: 12px;
+.pi-presence-btn:hover {
+  background: #e0f2fe;
+}
+.pi-presence-panel {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #bae6fd;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pi-presence-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
 }
 .tiles-grid {
   display: grid;
@@ -607,12 +632,6 @@ html, body {
 .confirm-banner .recap {
   margin-bottom: 0;
   background: #ffffff;
-}
-.btn-effacer {
-  background: #b91c1c;
-}
-.btn-effacer:hover:not(:disabled) {
-  background: #991b1b;
 }
 .pi-btn-range {
   display: inline-flex;
@@ -997,6 +1016,31 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
           <div id="existingDemandsList" class="pi-exist-list"></div>
         </section>
 
+        <section id="presenceExceptionnelleSection" class="pi-presence-section hidden">
+          <div class="pi-presence-head">
+            <span id="presenceExcepReason" class="pi-presence-reason"></span>
+            <button type="button" id="btnOpenPresenceExcep" class="pi-presence-btn">Déclarer présent ce créneau</button>
+          </div>
+          <div id="presenceExcepPanel" class="pi-presence-panel hidden">
+            <div class="field">
+              <label class="lbl">Créneau de présence exceptionnelle</label>
+              <div class="creneau-group" id="presenceExcepCreneauGroup" role="group" aria-label="Créneau de présence exceptionnelle">
+                <button type="button" class="creneau-btn active" data-pe-creneau="Journée entière" aria-pressed="true">Journée entière</button>
+                <button type="button" class="creneau-btn" data-pe-creneau="Matin uniquement" aria-pressed="false">Matin</button>
+                <button type="button" class="creneau-btn" data-pe-creneau="Après-midi uniquement" aria-pressed="false">Après-midi</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="lbl" for="presenceExcepComment">Motif facultatif</label>
+              <input type="text" id="presenceExcepComment" placeholder="Ex. permanence, renfort, mission ponctuelle...">
+            </div>
+            <div class="pi-presence-actions">
+              <button type="button" id="btnCancelPresenceExcep" class="pi-mini-btn">Annuler</button>
+              <button type="button" id="btnSubmitPresenceExcep" class="pi-mini-btn is-primary">Confirmer la présence</button>
+            </div>
+          </div>
+        </section>
+
         <div id="editDemandBanner" class="pi-edit-banner hidden">
           <span>Modification de la saisie en cours</span>
           <button type="button" id="btnCancelEditDemand" class="pi-mini-btn">Annuler</button>
@@ -1016,10 +1060,9 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
 
           <div class="block">
             <label class="lbl">Nature de la saisie <span class="req">*</span></label>
-            <div class="tabs tabs-3" role="tablist">
+            <div class="tabs tabs-2" role="tablist">
               <button type="button" class="tab-btn active" id="tabConge" role="tab" aria-selected="true">Congé et télétravail</button>
               <button type="button" class="tab-btn" id="tabActivite" role="tab" aria-selected="false">Activité et mission</button>
-              <button type="button" class="tab-btn tab-btn-effacer" id="tabEffacer" role="tab" aria-selected="false">Effacer une saisie</button>
             </div>
 
             <div id="panelConge" class="field">
@@ -1044,13 +1087,6 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
 {activites_tiles}
               </div>
               <span class="hint">Validée automatiquement et comptée présente en situation du jour.</span>
-            </div>
-
-            <div id="panelEffacer" class="field hidden">
-              <div class="effacer-box">
-                <strong>Effacer une saisie et revenir à présent</strong>
-                <span>{CASE_VIDE_LABEL}. Supprime ou découpe vos saisies modifiables sur la période choisie, ou masque le repos JOP, le temps partiel ou l'événement collectif.</span>
-              </div>
             </div>
 
             <div id="recurrenceBox" class="recurrence-box hidden">
@@ -1252,6 +1288,7 @@ __COMMON_JS_HELPERS__
   const drawerSubtitle = document.getElementById("drawerSubtitle");
   const btnCloseDrawer = document.getElementById("btnCloseDrawer");
   const confirmBanner = document.getElementById("confirmBanner");
+  const confirmTitle = document.getElementById("confirmTitle");
   const btnCloseConfirm = document.getElementById("btnCloseConfirm");
   const recapBox = document.getElementById("recapBox");
   const conflictBox = document.getElementById("conflictBox");
@@ -1262,6 +1299,14 @@ __COMMON_JS_HELPERS__
   const agentDayEventsList = document.getElementById("agentDayEventsList");
   const existingDemandsTitle = document.getElementById("existingDemandsTitle");
   const existingDemandsList = document.getElementById("existingDemandsList");
+  const presenceExceptionnelleSection = document.getElementById("presenceExceptionnelleSection");
+  const presenceExcepReason = document.getElementById("presenceExcepReason");
+  const btnOpenPresenceExcep = document.getElementById("btnOpenPresenceExcep");
+  const presenceExcepPanel = document.getElementById("presenceExcepPanel");
+  const presenceExcepCreneauGroup = document.getElementById("presenceExcepCreneauGroup");
+  const presenceExcepComment = document.getElementById("presenceExcepComment");
+  const btnCancelPresenceExcep = document.getElementById("btnCancelPresenceExcep");
+  const btnSubmitPresenceExcep = document.getElementById("btnSubmitPresenceExcep");
   const editDemandBanner = document.getElementById("editDemandBanner");
   const btnCancelEditDemand = document.getElementById("btnCancelEditDemand");
   const drawerForm = document.getElementById("drawerForm");
@@ -1270,10 +1315,8 @@ __COMMON_JS_HELPERS__
   const agentLockedName = document.getElementById("agentLockedName");
   const tabConge = document.getElementById("tabConge");
   const tabActivite = document.getElementById("tabActivite");
-  const tabEffacer = document.getElementById("tabEffacer");
   const panelConge = document.getElementById("panelConge");
   const panelActivite = document.getElementById("panelActivite");
-  const panelEffacer = document.getElementById("panelEffacer");
   const motifCongeSelect = document.getElementById("motifConge");
   const congeTilesGrid = document.getElementById("congeTilesGrid");
   const hintCongeLibre = document.getElementById("hintCongeLibre");
@@ -2007,13 +2050,14 @@ __COMMON_JS_HELPERS__
     );
   }
 
-  function getDemandsForPeriod(agent, debDay, finDay) {
+  function getDemandsForPeriod(agent, debDay, finDay, includeCaseVide = false) {
     if (!agent || debDay === null) return [];
     const end = finDay !== null ? finDay : debDay;
     return demandesRows.filter((r) => {
       if (!r || r.Agent !== agent || r.Statut_Validation === "Refusée") return false;
       const motifRaw = String(r.Motif || r.Motif_Conge || r.Activite_Libre || "").trim();
-      if (!motifRaw || motifRaw === CFG.caseVideCode || motifRaw === "Case vide (présence normale)") return false;
+      if (!motifRaw) return false;
+      if (!includeCaseVide && (motifRaw === CFG.caseVideCode || motifRaw === "Case vide (présence normale)")) return false;
       const r1 = toDayNum(r.Date_Debut);
       if (r1 === null) return false;
       const r2 = toDayNum(r.Date_Fin) ?? r1;
@@ -2052,24 +2096,125 @@ __COMMON_JS_HELPERS__
     syncCreneauButtonsUI();
   }
 
+  let presenceExcepCreneau = "Journée entière";
+
+  function isCaseVideDemand(r) {
+    if (!r) return false;
+    const raw = String(r.Activite_Libre || r.Motif || "").trim();
+    return raw === CFG.caseVideCode || raw === "Case vide (présence normale)";
+  }
+
+  function syncPresenceExcepCreneauUI() {
+    if (!presenceExcepCreneauGroup) return;
+    presenceExcepCreneauGroup.querySelectorAll(".creneau-btn[data-pe-creneau]").forEach((btn) => {
+      const match = btn.dataset.peCreneau === presenceExcepCreneau;
+      btn.classList.toggle("active", match);
+      btn.setAttribute("aria-pressed", String(match));
+    });
+  }
+
+  function closePresenceExcepPanel() {
+    if (presenceExcepPanel) presenceExcepPanel.classList.add("hidden");
+    if (presenceExcepComment) presenceExcepComment.value = "";
+  }
+
+  function getPresenceExceptionnelleContext(agent, bounds) {
+    if (!agent || !bounds) return { eligible: false, reasons: [], defaultCreneau: "Journée entière" };
+    const reasons = [];
+    const agRow = (agentCtx.agentRows || []).find((r) => r.Nom === agent) || null;
+    let hasJop = false;
+    let hasTp = false;
+    let jopTpM = false;
+    let jopTpAm = false;
+    for (let d = bounds.debDay; d <= bounds.finDay; d++) {
+      if (isJopOnSlot(agRow, d, "Journée entière")) {
+        hasJop = true;
+        if (isJopOnSlot(agRow, d, "Matin uniquement")) jopTpM = true;
+        if (isJopOnSlot(agRow, d, "Après-midi uniquement")) jopTpAm = true;
+      }
+      if (isTpOnSlot(agRow, d, "Journée entière")) {
+        hasTp = true;
+        if (isTpOnSlot(agRow, d, "Matin uniquement")) jopTpM = true;
+        if (isTpOnSlot(agRow, d, "Après-midi uniquement")) jopTpAm = true;
+      }
+    }
+    if (hasJop && hasTp) reasons.push("JOP et temps partiel");
+    else if (hasJop) reasons.push("Repos JOP");
+    else if (hasTp) reasons.push("Temps partiel");
+
+    const dayEvents = getEventsForPeriod(bounds.debDay, bounds.finDay);
+    const hasApplicableEvent = dayEvents.some((ev) => {
+      const ags = extractGristAgentsList(ev.Agents_Concernes);
+      return Boolean(ev.Tout_Le_Service) || ags.includes("Tout le service") || ags.includes(agent);
+    });
+    if (hasApplicableEvent) reasons.push("Événement collectif");
+
+    const items = getDemandsForPeriod(agent, bounds.debDay, bounds.finDay).filter((r) => !isCaseVideDemand(r));
+    const hasMultiDayDemand = items.some((r) => {
+      const rDeb = toDayNum(r.Date_Debut);
+      const rFin = toDayNum(r.Date_Fin);
+      return rDeb !== null && rFin !== null && rFin > rDeb;
+    });
+    if (hasMultiDayDemand) reasons.push("Plage individuelle multi-jours");
+
+    const hasManagerValidated = Boolean(agentCtx.isManager) && items.some((r) => (r.Statut_Validation || "") === "Validée");
+    if (hasManagerValidated && !hasMultiDayDemand) {
+      reasons.push("Saisie validée (mode gestionnaire)");
+    }
+
+    let defaultCreneau = "Journée entière";
+    if (bounds.debDay === bounds.finDay && (hasJop || hasTp) && !hasApplicableEvent && !hasMultiDayDemand && !hasManagerValidated) {
+      if (jopTpM && !jopTpAm) defaultCreneau = "Matin uniquement";
+      else if (jopTpAm && !jopTpM) defaultCreneau = "Après-midi uniquement";
+    }
+    return {
+      eligible: reasons.length > 0,
+      reasons,
+      defaultCreneau,
+    };
+  }
+
+  function renderPresenceExceptionnelleSection() {
+    if (!presenceExceptionnelleSection) return;
+    const agent = getSelectedAgent();
+    const bounds = getSelectedPeriodBounds(dateDebutInput, dateFinInput);
+    const ctx = getPresenceExceptionnelleContext(agent, bounds);
+    if (!ctx.eligible) {
+      presenceExceptionnelleSection.classList.add("hidden");
+      closePresenceExcepPanel();
+      return;
+    }
+    presenceExceptionnelleSection.classList.remove("hidden");
+    if (presenceExcepReason) {
+      presenceExcepReason.textContent = "Présence exceptionnelle possible : " + ctx.reasons.join(" • ");
+    }
+    if (presenceExcepPanel && presenceExcepPanel.classList.contains("hidden")) {
+      presenceExcepCreneau = ctx.defaultCreneau;
+      syncPresenceExcepCreneauUI();
+    }
+  }
+
   function renderExistingDemands() {
     const agent = getSelectedAgent();
     const bounds = getSelectedPeriodBounds(dateDebutInput, dateFinInput);
     if (!agent || !bounds) {
       existingDemandsTitle.textContent = "Saisies enregistrées";
       existingDemandsList.innerHTML = '<div class="pi-exist-empty">Choisissez un agent et une date pour consulter les saisies existantes.</div>';
+      renderPresenceExceptionnelleSection();
       return;
     }
     existingDemandsTitle.textContent = bounds.finDay > bounds.debDay
       ? "Saisies sur la période"
       : "Saisies enregistrées ce jour";
-    const items = getDemandsForPeriod(agent, bounds.debDay, bounds.finDay);
+    const items = getDemandsForPeriod(agent, bounds.debDay, bounds.finDay, true);
     if (items.length === 0) {
       existingDemandsList.innerHTML = '<div class="pi-exist-empty">Aucune saisie personnelle enregistrée sur cette période.</div>';
+      renderPresenceExceptionnelleSection();
       return;
     }
     existingDemandsList.innerHTML = items.map((r) => {
-      const motifLbl = r.Motif || r.Motif_Conge || r.Activite_Libre || "Saisie";
+      const isMask = isCaseVideDemand(r);
+      const motifLbl = isMask ? "Présence exceptionnelle" : (r.Motif || r.Motif_Conge || r.Activite_Libre || "Saisie");
       const statut = r.Statut_Validation || "En attente";
       const statutCls = statut === "Validée" ? "is-ok" : "is-wait";
       const canModify = canAgentDeleteDemand(r, agentCtx);
@@ -2084,7 +2229,9 @@ __COMMON_JS_HELPERS__
       } else {
         const btns = [];
         if (canModify) {
-          btns.push('<button type="button" class="pi-mini-btn" data-exist-action="edit" data-id="' + r.id + '">Modifier</button>');
+          if (!isMask) {
+            btns.push('<button type="button" class="pi-mini-btn" data-exist-action="edit" data-id="' + r.id + '">Modifier</button>');
+          }
           btns.push('<button type="button" class="pi-mini-btn is-danger" data-exist-action="ask-del" data-id="' + r.id + '">Supprimer</button>');
         } else if (canAskCancel) {
           if (r.Annulation_Demandee) {
@@ -2112,9 +2259,11 @@ __COMMON_JS_HELPERS__
         "</div>"
       );
     }).join("");
+    renderPresenceExceptionnelleSection();
   }
 
   function startEditDemand(row) {
+    if (isCaseVideDemand(row)) return;
     editingDemandId = row.id;
     confirmDeleteDemandId = null;
     editDemandBanner.classList.remove("hidden");
@@ -2133,8 +2282,6 @@ __COMMON_JS_HELPERS__
       activiteSelect.value = "";
       syncCongesTilesUI();
       syncActiviteTilesUI();
-    } else if (row.Activite_Libre === CFG.caseVideCode || row.Motif === CFG.caseVideCode) {
-      setTab("effacer");
     } else {
       setTab("activite");
       activiteSelect.value = row.Activite_Libre || row.Motif || "";
@@ -2218,6 +2365,7 @@ __COMMON_JS_HELPERS__
     if (items.length === 0) {
       agentDayEventsSection.classList.add("hidden");
       agentDayEventsList.innerHTML = "";
+      renderPresenceExceptionnelleSection();
       return;
     }
     agentDayEventsSection.classList.remove("hidden");
@@ -2276,6 +2424,7 @@ __COMMON_JS_HELPERS__
         "</div>"
       );
     }).join("");
+    renderPresenceExceptionnelleSection();
   }
 
   async function inspectDemandesForEventJoin(agent, evDeb, evFin, evCreneau) {
@@ -2596,6 +2745,7 @@ __COMMON_JS_HELPERS__
     const agentName = td.dataset.agent || "";
     setDrawerMode("agent");
     cancelEditDemand();
+    closePresenceExcepPanel();
     confirmDeleteDemandId = null;
     selectionState = { mode: "agent", agent: agentName, startIso: isoDate, endIso: null };
     refreshGridSelectionHighlight();
@@ -2660,6 +2810,7 @@ __COMMON_JS_HELPERS__
   function openDrawerGeneric() {
     setDrawerMode("agent");
     cancelEditDemand();
+    closePresenceExcepPanel();
     confirmDeleteDemandId = null;
     selectionState = null;
     refreshGridSelectionHighlight();
@@ -2867,7 +3018,6 @@ __COMMON_JS_HELPERS__
   }
 
   function getSelectedDisplayLabel() {
-    if (currentTab === "effacer") return "Effacer une saisie (revenir à présent)";
     const sel = currentTab === "conge" ? motifCongeSelect : activiteSelect;
     const opt = sel.options[sel.selectedIndex];
     return opt && opt.value ? opt.textContent : sel.value;
@@ -2895,7 +3045,7 @@ __COMMON_JS_HELPERS__
     const creneau = creneauSelect.value || "Journée entière";
     const rawMotif = currentTab === "conge"
       ? motifCongeSelect.value.trim()
-      : (currentTab === "activite" ? activiteSelect.value.trim() : "Case vide");
+      : activiteSelect.value.trim();
 
     if (!agent || !debParsed || debParsed.error || (finParsed && finParsed.error) || !rawMotif) {
       summaryEmpty.classList.remove("hidden");
@@ -2924,9 +3074,7 @@ __COMMON_JS_HELPERS__
     const isMulti = finDay > debDay;
     const normMotif = normalizeMotifCode(rawMotif);
     const agRow = (agentCtx.agentRows || []).find(r => r.Nom === agent) || null;
-    const colors = currentTab === "effacer"
-      ? { bg: "#fff7ed", fg: "#9a3412", bd: "#fed7aa" }
-      : getTileColors(rawMotif);
+    const colors = getTileColors(rawMotif);
     const displayLbl = getSelectedDisplayLabel();
 
     let countDisplay = "";
@@ -2934,14 +3082,7 @@ __COMMON_JS_HELPERS__
     let alertHtml = "";
     let alertBlocking = false;
 
-    if (currentTab === "effacer") {
-      let targetDays = 0;
-      for (let d = debDay; d <= finDay; d++) {
-        if (!inclureWeCheckbox.checked && isWeOrHoliday(d, feriesMap)) continue;
-        targetDays++;
-      }
-      countDisplay = formatHalfDaysFr(targetDays * (creneau === "Journée entière" ? 2 : 1));
-    } else if (currentTab === "conge" && (rawMotif === "JTEL" || rawMotif === "TP") && isMulti && enableRecurrence.checked) {
+    if (currentTab === "conge" && (rawMotif === "JTEL" || rawMotif === "TP") && isMulti && enableRecurrence.checked) {
       const selectedDows = dowCheckboxes.filter(cb => cb.checked).map(cb => Number(cb.value));
       let createdHalf = 0;
       const mult = creneau === "Journée entière" ? 2 : 1;
@@ -3042,7 +3183,7 @@ __COMMON_JS_HELPERS__
 
     const rawMotif = currentTab === "conge"
       ? motifCongeSelect.value.trim()
-      : (currentTab === "activite" ? activiteSelect.value.trim() : "Case vide");
+      : activiteSelect.value.trim();
     const normMotif = normalizeMotifCode(rawMotif);
     const hasWeOrJf = debDay !== null && periodHasWeOrHoliday(debDay, finDay, feriesMap);
 
@@ -3095,28 +3236,23 @@ __COMMON_JS_HELPERS__
 
     btnSubmit.textContent = editingDemandId !== null
       ? "Enregistrer les modifications"
-      : (currentTab === "effacer" ? "Effacer sur cette période" : "Enregistrer");
-    btnSubmit.classList.toggle("btn-effacer", editingDemandId === null && currentTab === "effacer");
+      : "Enregistrer";
     renderLiveSummary();
   }
 
   function setTab(tab) {
-    currentTab = tab;
-    const isC = tab === "conge";
-    const isA = tab === "activite";
-    const isE = tab === "effacer";
+    currentTab = tab === "activite" ? "activite" : "conge";
+    const isC = currentTab === "conge";
+    const isA = currentTab === "activite";
     tabConge.classList.toggle("active", isC);
     tabActivite.classList.toggle("active", isA);
-    tabEffacer.classList.toggle("active", isE);
     tabConge.setAttribute("aria-selected", String(isC));
     tabActivite.setAttribute("aria-selected", String(isA));
-    tabEffacer.setAttribute("aria-selected", String(isE));
     panelConge.classList.toggle("hidden", !isC);
     panelActivite.classList.toggle("hidden", !isA);
-    panelEffacer.classList.toggle("hidden", !isE);
     commentaireInput.placeholder = isA
       ? "Détail de l'activité (lieu, dossier, objet...)..."
-      : (isE ? "Motif éventuel de l'effacement..." : "Précision facultative...");
+      : "Précision facultative...";
     clearConflictBox();
     showError(null);
     updateFormConditionalUI();
@@ -3162,8 +3298,12 @@ __COMMON_JS_HELPERS__
     const keptAgent = getSelectedAgent();
     await grist.docApi.applyUserActions(actions);
     cancelEditDemand();
+    closePresenceExcepPanel();
     clearConflictBox();
     showError(null);
+    if (confirmTitle) {
+      confirmTitle.textContent = recapData.confirmTitle || "Enregistrement effectué avec succès.";
+    }
     renderRecap(recapData);
     confirmBanner.classList.remove("hidden");
 
@@ -3658,7 +3798,95 @@ __COMMON_JS_HELPERS__
 
   tabConge.addEventListener("click", () => setTab("conge"));
   tabActivite.addEventListener("click", () => setTab("activite"));
-  tabEffacer.addEventListener("click", () => setTab("effacer"));
+
+  if (btnOpenPresenceExcep) {
+    btnOpenPresenceExcep.addEventListener("click", () => {
+      if (!presenceExcepPanel) return;
+      const willOpen = presenceExcepPanel.classList.contains("hidden");
+      presenceExcepPanel.classList.toggle("hidden", !willOpen);
+      if (willOpen) {
+        const agent = getSelectedAgent();
+        const bounds = getSelectedPeriodBounds(dateDebutInput, dateFinInput);
+        const ctx = getPresenceExceptionnelleContext(agent, bounds);
+        presenceExcepCreneau = ctx.defaultCreneau;
+        syncPresenceExcepCreneauUI();
+        clearConflictBox();
+        showError(null);
+      }
+    });
+  }
+  if (presenceExcepCreneauGroup) {
+    presenceExcepCreneauGroup.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".creneau-btn[data-pe-creneau]");
+      if (!btn) return;
+      presenceExcepCreneau = btn.dataset.peCreneau;
+      syncPresenceExcepCreneauUI();
+    });
+  }
+  if (btnCancelPresenceExcep) {
+    btnCancelPresenceExcep.addEventListener("click", () => {
+      closePresenceExcepPanel();
+    });
+  }
+  if (btnSubmitPresenceExcep) {
+    btnSubmitPresenceExcep.addEventListener("click", async () => {
+      clearConflictBox();
+      showError(null);
+      const agent = getSelectedAgent();
+      if (!agent) {
+        showError("Veuillez sélectionner un agent.");
+        return;
+      }
+      const deb = parseDate2027(dateDebutInput.value);
+      if (!deb || deb.error) {
+        showError((deb && deb.error) || "Veuillez renseigner une date de début valide.");
+        return;
+      }
+      let fin = null;
+      if (dateFinInput.value) {
+        fin = parseDate2027(dateFinInput.value);
+        if (fin.error) {
+          showError(fin.error);
+          return;
+        }
+        if (fin.ts < deb.ts) {
+          showError("La date de fin ne peut pas être antérieure à la date de début.");
+          return;
+        }
+      }
+      const creneau = presenceExcepCreneau || "Journée entière";
+      const commentaire = presenceExcepComment ? presenceExcepComment.value.trim() : "";
+      btnSubmitPresenceExcep.disabled = true;
+      btnSubmitPresenceExcep.textContent = "Enregistrement...";
+      try {
+        const actions = await buildCaseVideActions(
+          agent,
+          deb.ts,
+          fin ? fin.ts : null,
+          creneau,
+          false,
+          commentaire,
+          agentCtx,
+          feriesMap
+        );
+        await submitActionsAndShowRecap(actions, {
+          agent,
+          debutLabel: deb.label,
+          finLabel: fin ? fin.label : null,
+          creneau,
+          motifDisplay: "Présence exceptionnelle (retour à présent)",
+          commentaire,
+          statut: "Validée automatiquement",
+          confirmTitle: "Présence exceptionnelle enregistrée sur ce créneau.",
+        });
+      } catch (err) {
+        showError(formatGristError(err));
+      } finally {
+        btnSubmitPresenceExcep.disabled = false;
+        btnSubmitPresenceExcep.textContent = "Confirmer la présence";
+      }
+    });
+  }
 
   congeTilesGrid.addEventListener("click", (ev) => {
     const btn = ev.target.closest(".motif-tile[data-motif]");
@@ -3694,8 +3922,10 @@ __COMMON_JS_HELPERS__
   agentSelect.addEventListener("change", () => {
     const ag = getSelectedAgent();
     drawerSubtitle.textContent = ag || "Sélectionnez un agent.";
-    if (drawerMode === "agent" && dateDebutInput.value && ag) {
-      selectionState = { mode: "agent", agent: ag, startIso: dateDebutInput.value, endIso: dateFinInput.value || null };
+    if (drawerMode === "agent") {
+      selectionState = (dateDebutInput.value && ag)
+        ? { mode: "agent", agent: ag, startIso: dateDebutInput.value, endIso: dateFinInput.value || null }
+        : null;
       refreshGridSelectionHighlight();
       renderAgentDayEvents();
       renderExistingDemands();
@@ -3831,7 +4061,7 @@ __COMMON_JS_HELPERS__
         showError(formatGristError(err));
       } finally {
         btnSubmit.disabled = false;
-        btnSubmit.textContent = currentTab === "effacer" ? "Effacer sur cette période" : "Enregistrer";
+        btnSubmit.textContent = "Enregistrer";
       }
       return;
     }
@@ -3860,7 +4090,7 @@ __COMMON_JS_HELPERS__
       debutLabel: deb.label,
       finLabel: fin ? fin.label : null,
       creneau,
-      motifDisplay: isCaseVide ? "Effacer une saisie (revenir à présent)" : (motifConge || activiteLibre),
+      motifDisplay: isCaseVide ? "Présence exceptionnelle (retour à présent)" : (motifConge || activiteLibre),
       commentaire,
       statut: computeStatusLabel(motifConge, activiteLibre),
     };
@@ -3955,7 +4185,7 @@ __COMMON_JS_HELPERS__
       btnSubmit.disabled = false;
       btnSubmit.textContent = editingDemandId !== null
         ? "Enregistrer les modifications"
-        : (currentTab === "effacer" ? "Effacer sur cette période" : "Enregistrer");
+        : "Enregistrer";
     }
   });
 

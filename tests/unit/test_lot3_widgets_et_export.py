@@ -108,6 +108,40 @@ def test_aide_legende_contient_pied_de_page_licence():
     assert "Licence GNU GPL v3" in FORMULE_AIDE_LEGENDE_HTML
 
 
+def test_presence_exceptionnelle_contextuelle_et_aide_piste2():
+    """Vérifie Piste 2 sur le tiroir du planning, le formulaire autonome (agent/tiers) et l'aide en 6 cartes."""
+    from widgets.formulaire_html import CASE_VIDE_CODE, generer_widget_formulaire_demande
+
+    assert CASE_VIDE_CODE == "Case vide"
+
+    # 1. Tiroir du Planning partagé : plus d'onglet permanent Effacer une saisie, section contextuelle dédiée
+    w_pi = generer_widget_planning_interactif(sites_noms=["Site Nord", "Site Sud"], annee=2027)
+    assert 'id="tabEffacer"' not in w_pi["_html"]
+    assert 'id="panelEffacer"' not in w_pi["_html"]
+    assert 'id="presenceExceptionnelleSection"' in w_pi["_html"]
+    assert 'id="btnOpenPresenceExcep"' in w_pi["_html"]
+    assert "Effacer une saisie" not in w_pi["_html"]
+    assert "Effacer une saisie" not in w_pi["_js"]
+
+    # 2. Formulaire autonome (agent et tiers) : valeur technique Case vide préservée, libellé Présence exceptionnelle
+    for mode in ("agent", "tiers"):
+        spec = generer_widget_formulaire_demande(mode=mode, agents_choices=["Alice MARTIN", "Bob DUPONT"])
+        assert 'id="tabEffacer"' in spec["_html"]
+        assert ">Présence exceptionnelle</button>" in spec["_html"]
+        assert "Présence exceptionnelle (revenir à présent)" in spec["_html"]
+        assert "Pour retirer une saisie simple, cliquez dessus dans le Planning partagé puis sur Supprimer." in spec["_html"]
+        assert "Effacer une saisie" not in spec["_html"]
+        assert "Effacer une saisie" not in spec["_js"]
+
+    # 3. Aide et légende : 6 cartes, point 3 fusionné, carte 6 conservée, attribution GPL v3 intacte
+    assert FORMULE_AIDE_LEGENDE_HTML.count('<div class="guide-card">') == 6
+    assert "3. Modifier, supprimer ou déclarer présent" in FORMULE_AIDE_LEGENDE_HTML
+    assert "Déclarer présent ce créneau" in FORMULE_AIDE_LEGENDE_HTML
+    assert "6. Rejoindre une opération collective" in FORMULE_AIDE_LEGENDE_HTML
+    assert "Effacer une saisie" not in FORMULE_AIDE_LEGENDE_HTML
+    assert FORMULE_AIDE_LEGENDE_HTML.count('<footer class="project-note">') == 1
+
+
 def test_export_portable_neutre_sans_credentials_locaux(tmp_path, monkeypatch):
     """Vérifie le parcours d'export portable complet sur poste vierge avec table Planning et Compte_Absent."""
     monkeypatch.delenv("GRIST_API_URL", raising=False)

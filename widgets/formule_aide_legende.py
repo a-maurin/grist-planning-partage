@@ -376,23 +376,19 @@ body {{
         <p>Pour poser une période sans taper les dates, maintenez <kbd class="kbd-chip">Maj + clic</kbd> sur une autre date de votre colonne, ou cliquez sur « Choisir la fin sur la grille » dans le panneau puis sur le dernier jour souhaité.</p>
       </div>
       <div class="guide-card">
-        <h3>3. Modifier, supprimer ou annuler</h3>
-        <p>Cliquez sur un jour déjà renseigné : le panneau liste vos saisies en haut avec les boutons « Modifier », « Supprimer » ou « Demander l'annulation » selon le statut. L'historique complet reste aussi accessible dans « 👤 Mon espace », bloc « 📋 Mes saisies 2027 ».</p>
+        <h3>3. Modifier, supprimer ou déclarer présent</h3>
+        <p>Cliquez sur un jour déjà renseigné : le panneau liste vos saisies en haut avec les boutons « Modifier », « Supprimer » ou « Demander l'annulation » selon le statut (l'historique complet reste aussi accessible dans « 👤 Mon espace », bloc « 📋 Mes saisies 2027 »). Utilisez « Supprimer » pour retirer une saisie simple. Un bouton contextuel « Déclarer présent ce créneau » n'apparaît que pour travailler exceptionnellement un JOP ou un temps partiel, ne pas participer à un événement collectif ou libérer une journée isolée dans une plage multi-jours.</p>
       </div>
       <div class="guide-card">
         <h3>4. Lire les demandes en attente</h3>
         <p>Les demandes en cours de validation (congés ainsi que week-ends et jours fériés travaillés ST, DT et JFT) s'affichent directement dans la grille avec un contour en pointillés : <span class="demo-pending">CA ?</span> ou <span class="demo-pending">ST ?</span> en attente (suivi de (M) ou (AM) en demi-journée) et <span class="demo-annul">Annul. ?</span> pour une demande d'annulation.</p>
       </div>
       <div class="guide-card">
-        <h3>5. Revenir à présent (effacer une saisie)</h3>
-        <p>Pour libérer un jour ou une demi-journée (ou remplacer ponctuellement un JOP ou un temps partiel), ouvrez l'onglet « Effacer une saisie » dans le panneau de saisie sur la date et le créneau concernés.</p>
-      </div>
-      <div class="guide-card">
-        <h3>6. JOP, temps partiel et navigation</h3>
+        <h3>5. JOP, temps partiel et navigation</h3>
         <p>Sur plusieurs jours consécutifs, un congé (CA, RT, FRAC, RC, ASA) conserve automatiquement vos JOP et vos demi-journées de temps partiel récurrent. En haut du planning, filtrez par implantation (si le service est multi-sites) ou accédez directement à un mois ou à Aujourd'hui.</p>
       </div>
       <div class="guide-card">
-        <h3>7. Rejoindre une opération collective</h3>
+        <h3>6. Rejoindre une opération collective</h3>
         <p>Si une opération collective est prévue à la date cliquée, elle apparaît en haut du panneau dans « Opérations collectives prévues ce jour ». Cliquez sur « Rejoindre » pour vous y rattacher avec le même libellé et la même couleur que vos collègues (sur toute sa période si elle couvre plusieurs jours), ou sur « Me retirer » pour vous désinscrire. Une activité individuelle déjà posée sur ce créneau peut être remplacée automatiquement pour éviter tout doublon, tandis qu'un congé validé reste prioritaire. Les opérations « Tout le service » vous incluent déjà automatiquement.</p>
       </div>
     </div>

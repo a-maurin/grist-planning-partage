@@ -20,7 +20,7 @@ La page « ⚖️ Arbitrages » centralise toute l'instruction dans trois onglet
 ## 3. Historique des saisies, saisie pour un tiers et opérations collectives
 
 1. **🗂️ Historique des saisies** : permet de filtrer toutes les déclarations de l'année par agent, par type ou par statut, d'isoler en un clic les doubles saisies via la case « Chevauchements uniquement », de modifier ou supprimer directement une ligne et d'exporter les résultats au format CSV UTF-8.
-2. **🛠️ Saisie pour un tiers** : permet d'enregistrer une absence ou une activité au nom de n'importe quel agent actif (avec le même contrôle strict anti-chevauchement).
+2. **🛠️ Saisie pour un tiers** : permet d'enregistrer une absence, une activité ou une présence exceptionnelle (onglet dédié) au nom de n'importe quel agent actif, avec le même contrôle strict anti-chevauchement. Dans le tiroir de « 📅 Planning partagé », le bouton contextuel **Déclarer présent ce créneau** permet également en mode gestionnaire de libérer ponctuellement une journée ou demi-journée sur une saisie déjà validée.
 3. **📌 Événements et opérations** : permet d'ajouter des réunions de service ou opérations collectives ciblant tout le service ou certains agents (lorsqu'aucun agent n'est précisé, le planning affiche l'indication « À préciser » au survol).
 
 ## 4. Gérer les agents, les codes et les paramètres

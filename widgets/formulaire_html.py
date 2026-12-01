@@ -20,7 +20,7 @@ CRENEAUX_CHOICES = [
 ]
 
 CASE_VIDE_CODE = "Case vide"
-CASE_VIDE_LABEL = "Effacer une saisie — Revenir à présent"
+CASE_VIDE_LABEL = "Présence exceptionnelle — Revenir à présent"
 
 MOTIFS_CONGES_OPTIONS = [
     (CASE_VIDE_CODE, CASE_VIDE_LABEL),
@@ -1626,7 +1626,7 @@ async function refreshTypesSelect(selectEl, placeholder, useIdValue, includeCase
     if (!useIdValue && includeCaseVide !== false) {
       const clearOpt = document.createElement("option");
       clearOpt.value = "Case vide";
-      clearOpt.textContent = "Effacer une saisie — Revenir à présent";
+      clearOpt.textContent = "Présence exceptionnelle — Revenir à présent";
       selectEl.appendChild(clearOpt);
       seen.add("Case vide");
       map.set("Case vide", "Case vide");
@@ -2046,7 +2046,7 @@ def generer_widget_formulaire_demande(mode="agent", agents_choices=None):
                 <div class="tabs tabs-3" role="tablist">
                   <button type="button" class="tab-btn active" id="tabConge" role="tab" aria-selected="true">Congé et télétravail</button>
                   <button type="button" class="tab-btn" id="tabActivite" role="tab" aria-selected="false">Activité et mission</button>
-                  <button type="button" class="tab-btn tab-btn-effacer" id="tabEffacer" role="tab" aria-selected="false">Effacer une saisie</button>
+                  <button type="button" class="tab-btn tab-btn-effacer" id="tabEffacer" role="tab" aria-selected="false">Présence exceptionnelle</button>
                 </div>
                 <div id="panelConge" class="field">
                   <select id="motifConge" class="sr-only" tabindex="-1" aria-label="Motif de congé ou télétravail">
@@ -2072,8 +2072,8 @@ def generer_widget_formulaire_demande(mode="agent", agents_choices=None):
                 </div>
                 <div id="panelEffacer" class="field hidden">
                   <div class="effacer-box">
-                    <strong>Effacer une saisie et revenir à présent</strong>
-                    <span>Supprime ou découpe vos saisies modifiables sur la période choisie. S'il n'y a aucune saisie personnelle à retirer, masque le repos JOP, le temps partiel ou l'événement collectif pour revenir à présent.</span>
+                    <strong>Présence exceptionnelle (revenir à présent)</strong>
+                    <span>Uniquement pour déclarer une présence sur un JOP ou un temps partiel, ne pas participer à un événement collectif ou libérer un jour dans une plage multi-jours. Pour retirer une saisie simple, cliquez dessus dans le Planning partagé puis sur Supprimer.</span>
                   </div>
                 </div>
                 <div id="recurrenceWrap" class="recurrence-box hidden">
@@ -2478,7 +2478,7 @@ __COMMON_JS_HELPERS__
   }
 
   function getSelectedDisplayLabel() {
-    if (activeTab === "effacer") return "Effacer une saisie (revenir à présent)";
+    if (activeTab === "effacer") return "Présence exceptionnelle (revenir à présent)";
     const sel = activeTab === "conge" ? motifCongeSelect : activiteSelect;
     const opt = sel.options[sel.selectedIndex];
     return opt && opt.value ? opt.textContent : sel.value;
@@ -2732,7 +2732,7 @@ __COMMON_JS_HELPERS__
       }
     }
 
-    btnSubmit.textContent = activeTab === "effacer" ? "Effacer sur cette période" : "Enregistrer";
+    btnSubmit.textContent = activeTab === "effacer" ? "Enregistrer la présence" : "Enregistrer";
     btnSubmit.classList.toggle("btn-effacer", activeTab === "effacer");
     renderLiveSummary();
   }
@@ -2753,7 +2753,7 @@ __COMMON_JS_HELPERS__
     panelEffacer.classList.toggle("hidden", !isE);
     commentaireInput.placeholder = isA
       ? "Détail de l'activité (lieu, dossier, objet...)..."
-      : (isE ? "Motif éventuel de l'effacement..." : "Précision facultative...");
+      : (isE ? "Motif facultatif (permanence, renfort...)..." : "Précision facultative...");
     clearConflictBox();
     showError(null);
     updateFormConditionalUI();
@@ -3102,7 +3102,7 @@ __COMMON_JS_HELPERS__
         showError(formatGristError(err));
       } finally {
         btnSubmit.disabled = false;
-        btnSubmit.textContent = activeTab === "effacer" ? "Effacer sur cette période" : "Enregistrer";
+        btnSubmit.textContent = activeTab === "effacer" ? "Enregistrer la présence" : "Enregistrer";
       }
       return;
     }
@@ -3133,7 +3133,7 @@ __COMMON_JS_HELPERS__
       debutLabel: deb.label,
       finLabel: fin ? fin.label : null,
       creneau,
-      motifDisplay: isCaseVide ? "Effacer une saisie (revenir à présent)" : (motifConge || activiteLibre),
+      motifDisplay: isCaseVide ? "Présence exceptionnelle (revenir à présent)" : (motifConge || activiteLibre),
       commentaire,
       statut: computeStatusLabel(motifConge, activiteLibre),
     };
