@@ -11,6 +11,7 @@ Couvre :
 - formulaire_html : onglets Congé / Activité et détection session.
 """
 
+import datetime
 import json
 import os
 import shutil
@@ -545,3 +546,416 @@ def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):
     assert res_mgr["simple1jHidden"] is True
     assert res_mgr["validated1jVisible"] is True
     assert res_mgr["mgrSwitchAgentHidden"] is True
+
+
+def _construire_planning_html_multi_mois_fictif():
+    """Construit un planning 2027 fictif de 60 jours (mars-avril) et 12 agents pour tester le défilement."""
+    agents = [
+        ("AM", "Alice MARTIN", "Site Nord"),
+        ("BD", "Bob DUPONT", "Site Sud"),
+        ("A3", "Agent TROIS", "Site Nord"),
+        ("A4", "Agent QUATRE", "Site Nord"),
+        ("A5", "Agent CINQ", "Site Nord"),
+        ("A6", "Agent SIX", "Site Nord"),
+        ("A7", "Agent SEPT", "Site Sud"),
+        ("A8", "Agent HUIT", "Site Sud"),
+        ("A9", "Agent NEUF", "Site Sud"),
+        ("A10", "Agent DIX", "Site Sud"),
+        ("A11", "Agent ONZE", "Site Nord"),
+        ("A12", "Agent DOUZE", "Site Nord"),
+    ]
+    ths = "".join(
+        f'<th class="col-agent" data-brigade="{site}" data-agent="{nom}" data-agent-code="{code}">{nom}</th>'
+        for code, nom, site in agents
+    )
+    jours_fr = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+    start = datetime.date(2027, 3, 1)
+    tr_list = []
+    seen_months = set()
+    for offset in range(60):
+        dt = start + datetime.timedelta(days=offset)
+        iso = dt.isoformat()
+        month_key = f"month-{dt.year}-{dt.month:02d}"
+        month_attr = ""
+        if month_key not in seen_months:
+            seen_months.add(month_key)
+            month_attr = f' id="{month_key}" data-month-target="{month_key}"'
+        is_alert = (dt == datetime.date(2027, 3, 18))
+        eff_badge = '<span class="badge-alert">7</span>' if is_alert else '<span class="badge-ok">12</span>'
+        tds = "".join(
+            f'<td class="col-agent" data-brigade="{site}" data-agent="{nom}" data-date="{iso}"></td>'
+            for _, nom, site in agents
+        )
+        tr_list.append(
+            f'<tr class="row-work" data-date="{iso}"{month_attr}>'
+            f'<td class="col-date">{jours_fr[dt.weekday()]} {dt.strftime("%d/%m")}</td>'
+            f'<td class="col-eff">{eff_badge}</td>'
+            f'<td class="col-ops" data-ops="1" data-date="{iso}"><span class="smo">-</span></td>'
+            f'{tds}'
+            f'</tr>'
+        )
+    style_block = """
+    <style>
+      .planning-wrap { height: 100%; display: flex; flex-direction: column; }
+      .planning-scroll { flex: 1; overflow: auto; height: 100%; width: 100%; }
+      .planning-table { border-collapse: separate; border-spacing: 0; width: max-content; }
+      .planning-table thead tr:first-child th { position: sticky; top: 0; height: 34px; background: #1e293b; color: #fff; z-index: 10; }
+      .planning-table th.col-date, .planning-table td.col-date { min-width: 110px; }
+      .planning-table th.col-eff, .planning-table td.col-eff { min-width: 72px; }
+      .planning-table th.col-ops, .planning-table td.col-ops { min-width: 180px; }
+      .planning-table th.col-agent, .planning-table td.col-agent { min-width: 130px; }
+      .planning-table tbody tr td { height: 32px; border-bottom: 1px solid #e2e8f0; }
+    </style>
+    """
+    return (
+        f"{style_block}"
+        f'<div class="planning-wrap">'
+        f'  <div class="planning-scroll" id="scrollArea">'
+        f'    <table class="planning-table">'
+        f'      <thead>'
+        f'        <tr>'
+        f'          <th class="col-date">Date</th>'
+        f'          <th class="col-eff">Effectif</th>'
+        f'          <th class="col-ops">Opérations / Réunions</th>'
+        f'          {ths}'
+        f'        </tr>'
+        f'      </thead>'
+        f'      <tbody>{"".join(tr_list)}</tbody>'
+        f'    </table>'
+        f'  </div>'
+        f'</div>'
+    )
+
+
+def _js_mock_date(year, month, day):
+    """Retourne le préambule JS figeant new Date() sans argument sur une date locale précise."""
+    return f"""
+    const _RealDate = Date;
+    const _fixedNowMs = new _RealDate({year}, {month - 1}, {day}, 10, 30, 0).getTime();
+    class _FrozenDate extends _RealDate {{
+      constructor(...args) {{
+        if (args.length === 0) super(_fixedNowMs);
+        else super(...args);
+      }}
+      static now() {{ return _fixedNowMs; }}
+    }}
+    window.Date = _FrozenDate;
+    """
+
+
+def _mock_grist_planning_today(planning_html, year, month, day):
+    """Construit le stub Grist + horloge figée pour les tests du bouton Aujourd'hui."""
+    tables = {
+        "Planning_HTML": {"id": [1], "Html": [planning_html], "Referentiel_UI_JSON": [""]},
+        "Agents": {
+            "id": [1, 2],
+            "Nom": ["Alice MARTIN", "Bob DUPONT"],
+            "Email": ["alice.martin@exemple.fr", "bob.dupont@exemple.fr"],
+            "Code": ["AM", "BD"],
+            "Brigade": ["Site Nord", "Site Sud"],
+            "Actif": [True, True],
+            "Est_Gestionnaire": [True, False],
+            "Est_Connecte": [True, False],
+            "Validation_Conges_Active": [True, True],
+            "Ordre_Affichage": [1, 2],
+        },
+        "Jours_Feries": {"id": [], "Date": [], "Nom": []},
+        "Types_Evenements": {"id": [1], "Nom": ["Mission terrain"]},
+        "Demandes_Periodes": {"id": []},
+        "Evenements_Collectifs": {"id": []},
+    }
+    return _js_mock_date(year, month, day) + f"""
+    window.__TEST_ON_RECORDS_CB = null;
+    window.__TEST_PLANNING_HTML = {json.dumps(planning_html)};
+    window.grist = {{
+      ready: function() {{}},
+      onRecords: function(cb) {{ window.__TEST_ON_RECORDS_CB = cb; }},
+      docApi: {{
+        fetchTable: function(name) {{
+          var data = {json.dumps(tables)};
+          return Promise.resolve(data[name] || {{ id: [] }});
+        }},
+        applyUserActions: function() {{ return Promise.resolve({{ retValues: [] }}); }}
+      }}
+    }};
+    """
+
+
+def test_bouton_aujourdhui_cas_nominal_et_non_regression_chrome_headless(tmp_path):
+    """Valide le bouton Aujourd'hui en cas nominal (sticky header, scrollLeft, flash) et la non-régression mois/refresh."""
+    planning_html = _construire_planning_html_multi_mois_fictif()
+    mock_grist = _mock_grist_planning_today(planning_html, 2027, 3, 18)
+
+    test_js = """
+    setTimeout(async function() {
+      var res = { jsError: null };
+      try {
+        var getStickyBottom = function() {
+          var ths = document.querySelectorAll('#planningMount .planning-table thead th:not(.col-hidden)');
+          var maxB = 0;
+          ths.forEach(function(th) {
+            var b = th.getBoundingClientRect().bottom;
+            if (b > maxB) maxB = b;
+          });
+          return maxB;
+        };
+
+        var scrollEl = document.querySelector('#planningMount .planning-scroll');
+        var rowToday = document.querySelector('#planningMount tbody tr[data-date="2027-03-18"]');
+        var toast = document.getElementById("piNavToast");
+
+        // 1. Chargement initial : centré sur 2027-03-18 sans toast
+        var initSticky = getStickyBottom();
+        var initTop = rowToday.getBoundingClientRect().top;
+        res.initBelowSticky = (initTop >= initSticky - 0.5 && initTop <= initSticky + 12);
+        res.initNoToast = toast.classList.contains("hidden");
+
+        // 2. Défilement en bas + scrollLeft puis clics répétés sur Aujourd'hui
+        scrollEl.scrollTop = scrollEl.scrollHeight;
+        scrollEl.scrollLeft = 180;
+        var bottomScrollTop = scrollEl.scrollTop;
+        var savedLeft = scrollEl.scrollLeft;
+
+        document.getElementById("btn-today").click();
+        document.getElementById("btn-today").click();
+
+        var afterSticky = getStickyBottom();
+        var afterTop = rowToday.getBoundingClientRect().top;
+        res.movedFromBottom = (bottomScrollTop > scrollEl.scrollTop + 200);
+        res.todayBelowSticky = (afterTop >= afterSticky - 0.5 && afterTop <= afterSticky + 12);
+        res.scrollLeftEffective = (savedLeft >= 100);
+        res.scrollLeftPreserved = (Math.abs(scrollEl.scrollLeft - savedLeft) <= 1);
+        res.flashActive = rowToday.classList.contains("pi-row-flash");
+        res.toastHiddenNominal = toast.classList.contains("hidden");
+
+        // 3. Non-régression : conservation du scroll via restoreScrollAnchor après onRecords
+        var scrollTopBeforeRefresh = scrollEl.scrollTop;
+        window.__TEST_ON_RECORDS_CB([{ id: 1, Html: window.__TEST_PLANNING_HTML }]);
+        await new Promise(function(r) { setTimeout(r, 80); });
+        var scrollElAfter = document.querySelector('#planningMount .planning-scroll');
+        res.refreshKeptPos = (
+          Math.abs(scrollElAfter.scrollTop - scrollTopBeforeRefresh) <= 2
+          && Math.abs(scrollElAfter.scrollLeft - savedLeft) <= 1
+        );
+
+        // 4. Non-régression : Aller au mois... (avril)
+        var selectMonth = document.getElementById("select-month");
+        selectMonth.value = "month-2027-04";
+        selectMonth.dispatchEvent(new Event("change", { bubbles: true }));
+        res.selectMonthOk = (selectMonth.value === "month-2027-04");
+      } catch (err) {
+        res.jsError = err && err.message ? err.message : String(err);
+      }
+      var out = document.createElement("pre");
+      out.id = "TODAY_NOMINAL_RESULT";
+      out.textContent = JSON.stringify(res);
+      document.body.appendChild(out);
+    }, 120);
+    """
+
+    widget = generer_widget_planning_interactif(
+        agents_choices=["Alice MARTIN", "Bob DUPONT"],
+        sites_noms=["Site Nord", "Site Sud"],
+        annee=2027,
+    )
+    dom = _run_widget_in_headless_chrome(tmp_path, widget, mock_grist, test_js)
+    assert 'id="TODAY_NOMINAL_RESULT"' in dom
+    res = json.loads(dom.split('id="TODAY_NOMINAL_RESULT">')[1].split("</pre>")[0])
+    assert res["jsError"] is None
+    assert res["initBelowSticky"] is True
+    assert res["initNoToast"] is True
+    assert res["movedFromBottom"] is True
+    assert res["todayBelowSticky"] is True
+    assert res["scrollLeftEffective"] is True
+    assert res["scrollLeftPreserved"] is True
+    assert res["flashActive"] is True
+    assert res["toastHiddenNominal"] is True
+    assert res["refreshKeptPos"] is True
+    assert res["selectMonthOk"] is True
+
+
+def test_bouton_aujourdhui_date_filtree_et_zero_ligne_chrome_headless(tmp_path):
+    """Valide le bouton Aujourd'hui lorsque la date du jour est masquée (filtre partiel puis 0 ligne visible)."""
+    planning_html = _construire_planning_html_multi_mois_fictif()
+    mock_grist = _mock_grist_planning_today(planning_html, 2027, 3, 18)
+
+    test_js = """
+    setTimeout(function() {
+      var res = { jsError: null };
+      try {
+        var getStickyBottom = function() {
+          var ths = document.querySelectorAll('#planningMount .planning-table thead th:not(.col-hidden)');
+          var maxB = 0;
+          ths.forEach(function(th) {
+            var b = th.getBoundingClientRect().bottom;
+            if (b > maxB) maxB = b;
+          });
+          return maxB;
+        };
+
+        var scrollEl = document.querySelector('#planningMount .planning-scroll');
+        var effSel = document.querySelector('#planningMount [data-col-filter="eff"]');
+        var opsInput = document.querySelector('#planningMount [data-col-filter="ops"]');
+        var toast = document.getElementById("piNavToast");
+        var toastText = document.getElementById("piNavToastText");
+        var toastAction = document.getElementById("piNavToastAction");
+
+        // 1. Filtre effectif OK -> masque 2027-03-18 (en alerte) mais laisse 2027-03-19 visible
+        effSel.value = "__ok__";
+        effSel.dispatchEvent(new Event("change", { bubbles: true }));
+        scrollEl.scrollTop = 0;
+        scrollEl.scrollLeft = 150;
+        var savedLeft = scrollEl.scrollLeft;
+
+        document.getElementById("btn-today").click();
+        var row19 = document.querySelector('#planningMount tbody tr[data-date="2027-03-19"]');
+        var sticky1 = getStickyBottom();
+        var top19 = row19.getBoundingClientRect().top;
+        res.filteredNearestVisible = (top19 >= sticky1 - 0.5 && top19 <= sticky1 + 12);
+        res.filteredLeftPreserved = (Math.abs(scrollEl.scrollLeft - savedLeft) <= 1);
+        res.filteredToastOk = (
+          !toast.classList.contains("hidden")
+          && toastText.textContent.includes("18/03/2027")
+          && !toastAction.classList.contains("hidden")
+        );
+
+        // 2. Réinitialisation depuis le toast -> recentre sur 2027-03-18
+        toastAction.click();
+        var row18 = document.querySelector('#planningMount tbody tr[data-date="2027-03-18"]');
+        var sticky2 = getStickyBottom();
+        var top18 = row18.getBoundingClientRect().top;
+        res.resetFromToastOk = (
+          !row18.classList.contains("pi-row-filtered")
+          && top18 >= sticky2 - 0.5
+          && top18 <= sticky2 + 12
+          && toast.classList.contains("hidden")
+        );
+
+        // 3. Filtre masquant 100 % des lignes (0 ligne visible)
+        opsInput.value = "AUCUNE_OPERATION_INEXISTANTE";
+        opsInput.dispatchEvent(new Event("input", { bubbles: true }));
+        var visibleZero = document.querySelectorAll('#planningMount tbody tr[data-date]:not(.pi-row-filtered)').length;
+        document.getElementById("btn-today").click();
+        res.zeroRowsToastOk = (
+          visibleZero === 0
+          && !toast.classList.contains("hidden")
+          && !toastAction.classList.contains("hidden")
+        );
+
+        // 4. Réinitialisation depuis le toast après 0 ligne visible
+        toastAction.click();
+        var top18AfterZero = row18.getBoundingClientRect().top;
+        var sticky3 = getStickyBottom();
+        res.zeroRowsResetOk = (
+          document.querySelectorAll('#planningMount tbody tr[data-date]:not(.pi-row-filtered)').length === 60
+          && top18AfterZero >= sticky3 - 0.5
+          && top18AfterZero <= sticky3 + 12
+        );
+      } catch (err) {
+        res.jsError = err && err.message ? err.message : String(err);
+      }
+      var out = document.createElement("pre");
+      out.id = "TODAY_FILTERED_RESULT";
+      out.textContent = JSON.stringify(res);
+      document.body.appendChild(out);
+    }, 120);
+    """
+
+    widget = generer_widget_planning_interactif(
+        agents_choices=["Alice MARTIN", "Bob DUPONT"],
+        sites_noms=["Site Nord", "Site Sud"],
+        annee=2027,
+    )
+    dom = _run_widget_in_headless_chrome(tmp_path, widget, mock_grist, test_js)
+    assert 'id="TODAY_FILTERED_RESULT"' in dom
+    res = json.loads(dom.split('id="TODAY_FILTERED_RESULT">')[1].split("</pre>")[0])
+    assert res["jsError"] is None
+    assert res["filteredNearestVisible"] is True
+    assert res["filteredLeftPreserved"] is True
+    assert res["filteredToastOk"] is True
+    assert res["resetFromToastOk"] is True
+    assert res["zeroRowsToastOk"] is True
+    assert res["zeroRowsResetOk"] is True
+
+
+def test_bouton_aujourdhui_hors_annee_planning_chrome_headless(tmp_path):
+    """Valide le bouton Aujourd'hui hors année du planning (passée et future) sans toast initial."""
+    planning_html = _construire_planning_html_multi_mois_fictif()
+
+    def _run_ooy(year, month, day, start_at_bottom):
+        mock_grist = _mock_grist_planning_today(planning_html, year, month, day)
+        test_js = f"""
+        setTimeout(function() {{
+          var res = {{ jsError: null }};
+          try {{
+            var getStickyBottom = function() {{
+              var ths = document.querySelectorAll('#planningMount .planning-table thead th:not(.col-hidden)');
+              var maxB = 0;
+              ths.forEach(function(th) {{
+                var b = th.getBoundingClientRect().bottom;
+                if (b > maxB) maxB = b;
+              }});
+              return maxB;
+            }};
+
+            var scrollEl = document.querySelector('#planningMount .planning-scroll');
+            var toast = document.getElementById("piNavToast");
+            var toastText = document.getElementById("piNavToastText");
+
+            res.initNoToast = toast.classList.contains("hidden");
+
+            scrollEl.scrollTop = {1200 if start_at_bottom else 0};
+            scrollEl.scrollLeft = 140;
+            var savedLeft = scrollEl.scrollLeft;
+
+            document.getElementById("btn-today").click();
+
+            var firstRow = document.querySelector('#planningMount tbody tr[data-date="2027-03-01"]');
+            var lastRow = document.querySelector('#planningMount tbody tr[data-date="2027-04-29"]');
+            var sticky = getStickyBottom();
+
+            res.scrollTop = Math.round(scrollEl.scrollTop);
+            res.scrollLeftPreserved = (Math.abs(scrollEl.scrollLeft - savedLeft) <= 1);
+            res.firstBelowSticky = (firstRow.getBoundingClientRect().top >= sticky - 0.5);
+            res.lastVisible = (lastRow.getBoundingClientRect().bottom <= scrollEl.getBoundingClientRect().bottom + 2);
+            res.toastVisible = !toast.classList.contains("hidden");
+            res.toastText = toastText.textContent;
+          }} catch (err) {{
+            res.jsError = err && err.message ? err.message : String(err);
+          }}
+          var out = document.createElement("pre");
+          out.id = "TODAY_OOY_RESULT";
+          out.textContent = JSON.stringify(res);
+          document.body.appendChild(out);
+        }}, 120);
+        """
+        widget = generer_widget_planning_interactif(
+            agents_choices=["Alice MARTIN", "Bob DUPONT"],
+            sites_noms=["Site Nord", "Site Sud"],
+            annee=2027,
+        )
+        dom = _run_widget_in_headless_chrome(tmp_path, widget, mock_grist, test_js)
+        assert 'id="TODAY_OOY_RESULT"' in dom
+        return json.loads(dom.split('id="TODAY_OOY_RESULT">')[1].split("</pre>")[0])
+
+    res_2026 = _run_ooy(2026, 12, 1, start_at_bottom=True)
+    assert res_2026["jsError"] is None
+    assert res_2026["initNoToast"] is True
+    assert res_2026["scrollTop"] == 0
+    assert res_2026["scrollLeftPreserved"] is True
+    assert res_2026["firstBelowSticky"] is True
+    assert res_2026["toastVisible"] is True
+    assert "01/12/2026" in res_2026["toastText"]
+    assert "planning 2027" in res_2026["toastText"]
+    assert "début du planning" in res_2026["toastText"]
+
+    res_2028 = _run_ooy(2028, 2, 15, start_at_bottom=False)
+    assert res_2028["jsError"] is None
+    assert res_2028["initNoToast"] is True
+    assert res_2028["scrollTop"] > 0
+    assert res_2028["scrollLeftPreserved"] is True
+    assert res_2028["lastVisible"] is True
+    assert res_2028["toastVisible"] is True
+    assert "15/02/2028" in res_2028["toastText"]
+    assert "planning 2027" in res_2028["toastText"]
+    assert "fin du planning" in res_2028["toastText"]

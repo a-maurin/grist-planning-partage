@@ -892,6 +892,77 @@ html, body {
   position: sticky;
   left: 12px;
 }
+@keyframes piTodayFlash {
+  0% {
+    background-color: #bae6fd;
+    box-shadow: inset 0 0 0 2px #0284c7;
+  }
+  65% {
+    background-color: #dbeafe;
+    box-shadow: inset 0 0 0 2px #38bdf8;
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+.pi-mount .planning-table tbody tr.pi-row-flash td {
+  animation: piTodayFlash 1.4s ease-out;
+}
+.pi-nav-toast {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(680px, calc(100% - 32px));
+  padding: 9px 14px;
+  background: #0f172a;
+  color: #f8fafc;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.pi-nav-toast.hidden {
+  display: none !important;
+}
+.pi-nav-toast-text {
+  flex: 1;
+}
+.pi-nav-toast-action {
+  background: #38bdf8;
+  color: #0f172a;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pi-nav-toast-action:hover {
+  background: #7dd3fc;
+}
+.pi-nav-toast-action.hidden {
+  display: none !important;
+}
+.pi-nav-toast-close {
+  background: transparent;
+  color: #cbd5e1;
+  border: none;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.pi-nav-toast-close:hover {
+  color: #ffffff;
+}
 """
 
 
@@ -974,6 +1045,11 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
     <main class="pi-stage">
       <div id="planningLoading" class="pi-loading">Chargement du planning partagé...</div>
       <div id="planningMount" class="pi-mount"></div>
+      <div id="piNavToast" class="pi-nav-toast hidden" role="status" aria-live="polite">
+        <span id="piNavToastText" class="pi-nav-toast-text"></span>
+        <button type="button" id="piNavToastAction" class="pi-nav-toast-action hidden"></button>
+        <button type="button" id="piNavToastClose" class="pi-nav-toast-close" aria-label="Fermer le message">×</button>
+      </div>
     </main>
   </div>
 
@@ -1270,6 +1346,10 @@ __COMMON_JS_HELPERS__
   let pendingConflictPayload = null;
   let refreshTimerId = null;
   let eventJoinBusy = false;
+  let navToastTimerId = null;
+  let navToastActionHandler = null;
+  let rowFlashTimerId = null;
+  let lastFlashedRow = null;
 
   const userContextBadge = document.getElementById("userContextBadge");
   const filterButtons = Array.from(document.querySelectorAll(".pi-topbar .btn-filter"));
@@ -1281,6 +1361,10 @@ __COMMON_JS_HELPERS__
   const planningLoading = document.getElementById("planningLoading");
   const planningMount = document.getElementById("planningMount");
   const planningBaseStyles = document.getElementById("planningBaseStyles");
+  const piNavToast = document.getElementById("piNavToast");
+  const piNavToastText = document.getElementById("piNavToastText");
+  const piNavToastAction = document.getElementById("piNavToastAction");
+  const piNavToastClose = document.getElementById("piNavToastClose");
 
   const piShell = document.querySelector(".pi-shell");
   const saisieDrawer = document.getElementById("saisieDrawer");
@@ -1802,6 +1886,189 @@ __COMMON_JS_HELPERS__
     }
   }
 
+  function getLocalTodayInfo() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return {
+      iso: `${y}-${m}-${d}`,
+      fr: `${d}/${m}/${y}`,
+      year: y,
+    };
+  }
+
+  function hideNavToast() {
+    if (navToastTimerId) {
+      clearTimeout(navToastTimerId);
+      navToastTimerId = null;
+    }
+    navToastActionHandler = null;
+    if (piNavToast) piNavToast.classList.add("hidden");
+    if (piNavToastAction) {
+      piNavToastAction.classList.add("hidden");
+      piNavToastAction.textContent = "";
+    }
+  }
+
+  function showNavToast(message, options) {
+    if (!piNavToast || !piNavToastText) return;
+    if (navToastTimerId) {
+      clearTimeout(navToastTimerId);
+      navToastTimerId = null;
+    }
+    const opts = options || {};
+    piNavToastText.textContent = message;
+    if (piNavToastAction) {
+      if (opts.actionLabel && typeof opts.onAction === "function") {
+        piNavToastAction.textContent = opts.actionLabel;
+        navToastActionHandler = opts.onAction;
+        piNavToastAction.classList.remove("hidden");
+      } else {
+        piNavToastAction.textContent = "";
+        navToastActionHandler = null;
+        piNavToastAction.classList.add("hidden");
+      }
+    }
+    piNavToast.classList.remove("hidden");
+    const duration = typeof opts.duration === "number" ? opts.duration : 6000;
+    if (duration > 0) {
+      navToastTimerId = setTimeout(() => {
+        navToastTimerId = null;
+        hideNavToast();
+      }, duration);
+    }
+  }
+
+  function flashPlanningRow(row) {
+    if (!row) return;
+    if (rowFlashTimerId) {
+      clearTimeout(rowFlashTimerId);
+      rowFlashTimerId = null;
+    }
+    if (lastFlashedRow && lastFlashedRow !== row) {
+      lastFlashedRow.classList.remove("pi-row-flash");
+    }
+    row.classList.remove("pi-row-flash");
+    void row.offsetWidth;
+    row.classList.add("pi-row-flash");
+    lastFlashedRow = row;
+    rowFlashTimerId = setTimeout(() => {
+      rowFlashTimerId = null;
+      row.classList.remove("pi-row-flash");
+      if (lastFlashedRow === row) lastFlashedRow = null;
+    }, 1500);
+  }
+
+  function scrollRowBelowStickyHeader(row, opts) {
+    const scrollEl = planningMount.querySelector(".planning-scroll");
+    if (!scrollEl || !row) return false;
+    const savedLeft = scrollEl.scrollLeft;
+    const headerBottom = getStickyHeaderBottom(scrollEl);
+    const rowRect = row.getBoundingClientRect();
+    const margin = opts && typeof opts.margin === "number" ? opts.margin : 4;
+    const delta = rowRect.top - (headerBottom + margin);
+    const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    scrollEl.scrollTop = Math.max(0, Math.min(maxScroll, scrollEl.scrollTop + delta));
+    scrollEl.scrollLeft = savedLeft;
+    if (opts && opts.flash) {
+      flashPlanningRow(row);
+    }
+    return true;
+  }
+
+  function getPlanningDateBounds(allRows) {
+    if (!allRows || allRows.length === 0) return null;
+    let minIso = "";
+    let maxIso = "";
+    for (const tr of allRows) {
+      const iso = tr.dataset.date || "";
+      if (!iso) continue;
+      if (!minIso || iso < minIso) minIso = iso;
+      if (!maxIso || iso > maxIso) maxIso = iso;
+    }
+    if (!minIso || !maxIso) return null;
+    const minYear = minIso.slice(0, 4);
+    const maxYear = maxIso.slice(0, 4);
+    const label = minYear === maxYear ? ("planning " + minYear) : ("planning " + minYear + "-" + maxYear);
+    return { minIso, maxIso, minYear, maxYear, label };
+  }
+
+  function navigateToToday(options) {
+    const opts = options || {};
+    const silent = Boolean(opts.silent);
+    const allRows = Array.from(planningMount.querySelectorAll(".planning-table tbody tr[data-date]"));
+    if (allRows.length === 0) return false;
+
+    const bounds = getPlanningDateBounds(allRows);
+    if (!bounds) return false;
+
+    const today = getLocalTodayInfo();
+    const visibleRows = allRows.filter((tr) => !tr.classList.contains("pi-row-filtered"));
+    const todayRow = allRows.find((tr) => tr.dataset.date === today.iso) || null;
+
+    if (todayRow && !todayRow.classList.contains("pi-row-filtered")) {
+      if (!silent) hideNavToast();
+      scrollRowBelowStickyHeader(todayRow, { flash: !silent });
+      return true;
+    }
+
+    if (silent) return false;
+
+    if (today.iso < bounds.minIso || today.iso > bounds.maxIso) {
+      const isBefore = today.iso < bounds.minIso;
+      if (visibleRows.length > 0) {
+        const edgeRow = isBefore ? visibleRows[0] : visibleRows[visibleRows.length - 1];
+        scrollRowBelowStickyHeader(edgeRow, { flash: true });
+        showNavToast(
+          "La date du jour (" + today.fr + ") est hors du " + bounds.label
+            + (isBefore ? " — retour au début du planning." : " — retour à la fin du planning.")
+        );
+      } else {
+        showNavToast(
+          "La date du jour (" + today.fr + ") est hors du " + bounds.label
+            + " et aucune ligne n'est visible avec les filtres actifs.",
+          {
+            actionLabel: "Réinitialiser les filtres",
+            onAction: () => {
+              resetColumnFilters();
+              navigateToToday({ silent: false });
+            },
+          }
+        );
+      }
+      return true;
+    }
+
+    if (visibleRows.length > 0) {
+      const nearestRow = visibleRows.find((tr) => (tr.dataset.date || "") >= today.iso)
+        || visibleRows[visibleRows.length - 1];
+      scrollRowBelowStickyHeader(nearestRow, { flash: true });
+      showNavToast(
+        "La date du jour (" + today.fr + ") est masquée par un filtre actif — affichage de la date visible la plus proche.",
+        {
+          actionLabel: "Réinitialiser les filtres",
+          onAction: () => {
+            resetColumnFilters();
+            navigateToToday({ silent: false });
+          },
+        }
+      );
+    } else {
+      showNavToast(
+        "La date du jour (" + today.fr + ") est masquée : aucune ligne ne correspond aux filtres actifs.",
+        {
+          actionLabel: "Réinitialiser les filtres",
+          onAction: () => {
+            resetColumnFilters();
+            navigateToToday({ silent: false });
+          },
+        }
+      );
+    }
+    return true;
+  }
+
   function decorateEditableCells() {
     const headers = planningMount.querySelectorAll("th.col-agent[data-agent]");
     for (const th of headers) {
@@ -1938,10 +2205,7 @@ __COMMON_JS_HELPERS__
         }
       }
     } else {
-      const targetToday = planningMount.querySelector("#target-today");
-      if (targetToday && typeof targetToday.scrollIntoView === "function") {
-        targetToday.scrollIntoView({ behavior: "auto", block: "center" });
-      }
+      navigateToToday({ silent: true });
       hasInitialScrolled = true;
     }
 
@@ -3395,20 +3659,20 @@ __COMMON_JS_HELPERS__
   });
 
   btnToday.addEventListener("click", () => {
-    let target = planningMount.querySelector("#target-today:not(.pi-row-filtered)");
-    if (!target) {
-      const todayRow = planningMount.querySelector("#target-today");
-      const todayIso = todayRow ? (todayRow.dataset.date || "") : "";
-      const visibleRows = Array.from(planningMount.querySelectorAll("tbody tr[data-date]:not(.pi-row-filtered)"));
-      if (visibleRows.length > 0) {
-        target = visibleRows.find((tr) => !todayIso || (tr.dataset.date || "") >= todayIso)
-          || visibleRows[visibleRows.length - 1];
-      }
-    }
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    navigateToToday({ silent: false });
   });
+
+  if (piNavToastAction) {
+    piNavToastAction.addEventListener("click", () => {
+      const fn = navToastActionHandler;
+      hideNavToast();
+      if (typeof fn === "function") fn();
+    });
+  }
+
+  if (piNavToastClose) {
+    piNavToastClose.addEventListener("click", hideNavToast);
+  }
 
   if (btnResetFilters) {
     btnResetFilters.addEventListener("click", resetColumnFilters);
