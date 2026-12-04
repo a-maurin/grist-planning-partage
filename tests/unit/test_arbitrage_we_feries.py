@@ -50,6 +50,7 @@ def _eval_demande_formules(
     agents_rows=None,
     statut_override=None,
     courriel_agent="alice.martin@exemple.fr",
+    agent_nom="Alice MARTIN",
 ):
     """Évalue Type_Demande, Statut_Validation et Decide_par sur une ligne Demandes_Periodes."""
     agents_tbl = _FakeTable([
@@ -70,6 +71,7 @@ def _eval_demande_formules(
         "Motif_Conge": motif_conge,
         "Activite_Libre": activite_libre,
         "Courriel_agent": courriel_agent,
+        "Agent": agent_nom,
     }
     type_dem = _eval_grist_formula(cc.FORMULE_TYPE_DEMANDE, rec_fields, env)
     statut = statut_override if statut_override is not None else _eval_grist_formula(cc.FORMULE_STATUT_VALIDATION, rec_fields, env)
@@ -97,18 +99,93 @@ def test_we_feries_agent_toujours_en_attente_meme_en_previsionnel(code_we, valid
 @pytest.mark.parametrize("code_we", ["ST", "DT", "JFT"])
 @pytest.mark.parametrize("validation_active", [False, True])
 def test_we_feries_gestionnaire_valide_doffice_sans_saisie_previsionnelle(code_we, validation_active):
-    """Un gestionnaire saisissant ST, DT ou JFT obtient 'Validée' sans mention 'Saisie prévisionnelle'."""
+    """Un gestionnaire ou owner saisissant ST/DT/JFT pour un tiers obtient 'Validée' sans mention prévisionnelle."""
+    # Gestionnaire saisissant pour un tiers (Courriel_agent renseigné) -> Validée
     tp, st, dec = _eval_demande_formules(
         activite_libre=code_we,
         validation_active=validation_active,
         user_email="bob.dupont@exemple.fr",
         user_access="editors",
-        courriel_agent="bob.dupont@exemple.fr",
+        agent_nom="Alice MARTIN",
+        courriel_agent="alice.martin@exemple.fr",
     )
     assert tp == "WE / Férié"
     assert st == "Validée"
     assert dec != "Saisie prévisionnelle"
     assert dec == "bob.dupont@exemple.fr"
+
+    # Repli via Agents.lookupOne(Nom=$Agent) lorsque Courriel_agent est encore vide
+    tp_fb, st_fb, dec_fb = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="bob.dupont@exemple.fr",
+        user_access="editors",
+        agent_nom="Alice MARTIN",
+        courriel_agent="",
+    )
+    assert (tp_fb, st_fb, dec_fb) == ("WE / Férié", "Validée", "bob.dupont@exemple.fr")
+
+    # Owner non marqué Est_Gestionnaire saisissant pour un tiers -> Validée
+    tp_ow, st_ow, dec_ow = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="owner@exemple.fr",
+        user_access="owners",
+        agent_nom="Alice MARTIN",
+        courriel_agent="alice.martin@exemple.fr",
+    )
+    assert (tp_ow, st_ow, dec_ow) == ("WE / Férié", "Validée", "owner@exemple.fr")
+
+
+@pytest.mark.parametrize("code_we", ["ST", "DT", "JFT"])
+@pytest.mark.parametrize("validation_active", [False, True])
+def test_we_feries_gestionnaire_pour_lui_meme_et_cas_limites_en_attente(code_we, validation_active):
+    """Un gestionnaire ou owner saisissant ST/DT/JFT pour lui-même (ou contexte incomplet) reste 'En attente'."""
+    # Gestionnaire pour lui-même (y compris casse et espaces différents)
+    tp, st, dec = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="bob.dupont@exemple.fr",
+        user_access="editors",
+        agent_nom="Bob DUPONT",
+        courriel_agent="  BOB.DUPONT@exemple.fr ",
+    )
+    assert (tp, st, dec) == ("WE / Férié", "En attente", "")
+
+    # Owner pour lui-même
+    tp_ow, st_ow, dec_ow = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="owner@exemple.fr",
+        user_access="owners",
+        agent_nom="Propriétaire",
+        courriel_agent="owner@exemple.fr",
+    )
+    assert (tp_ow, st_ow, dec_ow) == ("WE / Férié", "En attente", "")
+
+    # Cas limites sans exception : user_email vide, Agent vide, Agent inconnu, ou Agent sans Email
+    cas_limites = [
+        {"user_email": "", "user_access": "owners", "agent_nom": "Alice MARTIN", "courriel_agent": "alice.martin@exemple.fr"},
+        {"user_email": "bob.dupont@exemple.fr", "user_access": "editors", "agent_nom": "", "courriel_agent": ""},
+        {"user_email": "bob.dupont@exemple.fr", "user_access": "editors", "agent_nom": "Agent Inconnu", "courriel_agent": ""},
+        {
+            "user_email": "bob.dupont@exemple.fr",
+            "user_access": "editors",
+            "agent_nom": "Sans Mail",
+            "courriel_agent": "",
+            "agents_rows": [
+                {"id": 1, "Nom": "Sans Mail", "Email": None, "Est_Gestionnaire": False, "Actif": True},
+                {"id": 2, "Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Est_Gestionnaire": True, "Actif": True},
+            ],
+        },
+    ]
+    for cas in cas_limites:
+        tp_c, st_c, dec_c = _eval_demande_formules(
+            activite_libre=code_we,
+            validation_active=validation_active,
+            **cas,
+        )
+        assert (tp_c, st_c, dec_c) == ("WE / Férié", "En attente", "")
 
 
 def test_conges_et_astreintes_conservent_leur_circuit_respectif():
@@ -220,12 +297,18 @@ def test_synthese_aide_et_widgets_coherents():
     assert "(1 WE/fériés)" in html_acc
 
     # Widgets formulaire / planning / mes saisies exposent weFeriesValidation
-    for spec in (
-        generer_widget_formulaire_demande(mode="agent"),
-        generer_widget_mes_saisies(),
-        generer_widget_planning_interactif(),
-    ):
+    # et les widgets de saisie distinguent la saisie pour soi vs pour un tiers
+    spec_form = generer_widget_formulaire_demande(mode="agent")
+    spec_form_tiers = generer_widget_formulaire_demande(mode="tiers")
+    spec_pi = generer_widget_planning_interactif()
+    spec_ms = generer_widget_mes_saisies()
+
+    for spec in (spec_form, spec_form_tiers, spec_ms, spec_pi):
         assert '"weFeriesValidation": ["ST", "DT", "JFT"]' in spec["_js"]
+
+    for spec in (spec_form, spec_form_tiers, spec_pi):
+        assert "isThirdPartyTarget" in spec["_js"]
+        assert "agentCtx.isManager && isThirdPartyTarget(targetAgent)" in spec["_js"]
 
 
 # ==================== 3. SCÉNARIOS CHROME HEADLESS (MULTI-SITES & MONO-SITE) ====================

@@ -412,7 +412,12 @@ if code in we_feries:
     u_access = str(getattr(user, "Access", "") or "").strip().lower()
     ag_u = Agents.lookupOne(Email=u_email) if u_email else None
     est_ges = (u_access in ("owners", "owner")) or bool(ag_u and getattr(ag_u, "Est_Gestionnaire", False))
-    return "Validée" if est_ges else "En attente"
+    courriel_cible = str($Courriel_agent or "").strip().lower()
+    if not courriel_cible and $Agent:
+        ag_c = Agents.lookupOne(Nom=$Agent)
+        courriel_cible = str(getattr(ag_c, "Email", "") or "").strip().lower() if ag_c else ""
+    est_tiers = bool(u_email and courriel_cible and u_email != courriel_cible)
+    return "Validée" if (est_ges and est_tiers) else "En attente"
 p_val = Parametres.lookupOne(Cle="validation_conges_active")
 validation_active = True if not p_val else bool(p_val.Valeur)
 if not validation_active and code:

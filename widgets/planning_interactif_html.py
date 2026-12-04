@@ -3301,12 +3301,31 @@ __COMMON_JS_HELPERS__
     return opt && opt.value ? opt.textContent : sel.value;
   }
 
-  function computeStatusLabel(motifConge, activiteLibre) {
+  function isThirdPartyTarget(targetAgent) {
+    const targetName = String(targetAgent !== undefined ? targetAgent : getSelectedAgent() || "").trim();
+    if (!targetName) return false;
+    const rows = agentCtx.agentRows || [];
+    const connectedName = String(agentCtx.connectedAgent || "").trim().toLowerCase();
+    const connectedRow = rows.find(r => r.Est_Connecte === true)
+      || (connectedName ? rows.find(r => String(r.Nom || "").trim().toLowerCase() === connectedName) : null);
+    const targetRow = rows.find(r => String(r.Nom || "").trim().toLowerCase() === targetName.toLowerCase()) || null;
+    const connectedEmail = String((connectedRow && connectedRow.Email) || "").trim().toLowerCase();
+    const targetEmail = String((targetRow && targetRow.Email) || "").trim().toLowerCase();
+    if (connectedEmail && targetEmail) {
+      return connectedEmail !== targetEmail;
+    }
+    if (connectedName) {
+      return connectedName !== targetName.toLowerCase();
+    }
+    return false;
+  }
+
+  function computeStatusLabel(motifConge, activiteLibre, targetAgent) {
     const val = normalizeMotifCode(motifConge) || normalizeMotifCode(activiteLibre);
     if (!val) return "En attente";
     const weList = CFG.weFeriesValidation || [];
     if (weList.includes(val)) {
-      return agentCtx.isManager
+      return (agentCtx.isManager && isThirdPartyTarget(targetAgent))
         ? "Validée automatiquement (saisie gestionnaire)"
         : "En attente d'arbitrage";
     }
@@ -3433,7 +3452,8 @@ __COMMON_JS_HELPERS__
 
     const statutLabel = computeStatusLabel(
       currentTab === "conge" ? rawMotif : "",
-      currentTab === "conge" ? "" : rawMotif
+      currentTab === "conge" ? "" : rawMotif,
+      agent
     );
     const isWait = statutLabel.startsWith("En attente");
 
@@ -4410,7 +4430,7 @@ __COMMON_JS_HELPERS__
           creneau,
           motifDisplay: motifConge + " (" + freqLbl.toLowerCase() + ")",
           commentaire,
-          statut: computeStatusLabel(motifConge, ""),
+          statut: computeStatusLabel(motifConge, "", agent),
           recurrenceSummary: {
             createdCount: recRes.createdDates.length,
             skipped: recRes.skipped,
@@ -4451,7 +4471,7 @@ __COMMON_JS_HELPERS__
       creneau,
       motifDisplay: isCaseVide ? "Présence exceptionnelle (retour à présent)" : (motifConge || activiteLibre),
       commentaire,
-      statut: computeStatusLabel(motifConge, activiteLibre),
+      statut: computeStatusLabel(motifConge, activiteLibre, agent),
     };
 
     btnSubmit.disabled = true;
