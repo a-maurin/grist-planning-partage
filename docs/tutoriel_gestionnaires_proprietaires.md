@@ -26,7 +26,7 @@ La page « ⚖️ Arbitrages » centralise toute l'instruction dans trois onglet
 ## 4. Gérer les agents, les codes et les paramètres
 
 1. **👥 Gestion des agents** : permet de filtrer l'effectif par implantation (en mode multi-sites), d'afficher ou masquer les agents désactivés, d'ajouter un nouvel agent (création simultanée dans `Agents` et `Synthese`), d'ajuster sa quotité, son ordre d'affichage, son rythme, son temps partiel récurrent ou ses droits gestionnaire, et de le désactiver en fin de contrat tout en conservant son historique annuel. Après toute création d'agent, pensez à ouvrir le menu Grist « Partager le document » pour accorder le droit Éditeur à son adresse courriel.
-2. **⚙️ Paramètres**, **🏷️ Légende des codes de service**, **🎉 Jours fériés** et **🎒 Vacances scolaires** : permettent d'ajuster les seuils de sécurité d'effectifs (global, permanence week-end et par site), la case `Compte_Absent` sur chaque type d'activité ou d'événement collectif, les libellés des codes, les jours fériés et les périodes de vacances scolaires.
+2. **⚙️ Paramètres**, **🏷️ Légende des codes de service**, **🎉 Jours fériés** et **🎒 Vacances scolaires** : permettent d'ajuster les seuils de sécurité d'effectifs (global, permanence week-end et par site), la case `Compte_Absent` sur chaque type d'activité ou d'événement collectif, les compteurs activés dans « 📊 Ma synthèse » et « 📈 Synthèse annuelle » (section « 📊 Compteurs affichés dans la synthèse »), les libellés des codes, les jours fériés et les périodes de vacances scolaires.
 
 ## 5. Exporter vers Excel
 

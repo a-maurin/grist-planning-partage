@@ -1168,10 +1168,19 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
             <div id="recurrenceBox" class="recurrence-box hidden">
               <label class="check-row">
                 <input type="checkbox" id="enableRecurrence">
-                <span>Répéter certains jours de la semaine sur cette période</span>
+                <span>Poser en lot (récurrence sur la période)</span>
               </label>
               <div id="recurrenceDaysBox" class="hidden">
-                <div class="weekdays-row">
+                <div class="rec-freq-row">
+                  <label for="recurrenceFreq">Fréquence :</label>
+                  <select id="recurrenceFreq">
+                    <option value="weekly">Chaque semaine (jours au choix)</option>
+                    <option value="biweekly">Toutes les 2 semaines (quinzaine)</option>
+                    <option value="triweekly">Toutes les 3 semaines</option>
+                    <option value="quadweekly">Toutes les 4 semaines</option>
+                  </select>
+                </div>
+                <div id="recurrenceWeekdaysRow" class="weekdays-row">
                   <label class="weekday-pill"><input type="checkbox" class="rec-dow" value="1">Lun</label>
                   <label class="weekday-pill"><input type="checkbox" class="rec-dow" value="2">Mar</label>
                   <label class="weekday-pill"><input type="checkbox" class="rec-dow" value="3">Mer</label>
@@ -1179,6 +1188,7 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
                   <label class="weekday-pill"><input type="checkbox" class="rec-dow" value="5">Ven</label>
                 </div>
                 <span id="recurrencePreview" class="hint"></span>
+                <div id="recurrenceEventsBox" class="rec-events-box hidden"></div>
               </div>
             </div>
 
@@ -1326,6 +1336,7 @@ __COMMON_JS_HELPERS__
   let feriesMap = new Map(DEFAULT_FERIES_2027);
   let demandesRows = [];
   let eventsRows = [];
+  let includedEventDays = new Set();
   let typesMap = new Map((CFG.defaultTypesEvenements || []).map(t => [String(t.id), t.Nom]));
   let activeBrigade = "all";
   let columnFilters = {
@@ -1411,7 +1422,10 @@ __COMMON_JS_HELPERS__
   const recurrenceBox = document.getElementById("recurrenceBox");
   const enableRecurrence = document.getElementById("enableRecurrence");
   const recurrenceDaysBox = document.getElementById("recurrenceDaysBox");
+  const recurrenceFreq = document.getElementById("recurrenceFreq");
+  const recurrenceWeekdaysRow = document.getElementById("recurrenceWeekdaysRow");
   const recurrencePreview = document.getElementById("recurrencePreview");
+  const recurrenceEventsBox = document.getElementById("recurrenceEventsBox");
   const dowCheckboxes = Array.from(document.querySelectorAll(".rec-dow"));
   const inclureWeBox = document.getElementById("inclureWeBox");
   const inclureWeCheckbox = document.getElementById("inclureWe");
@@ -3346,18 +3360,29 @@ __COMMON_JS_HELPERS__
     let alertHtml = "";
     let alertBlocking = false;
 
-    if (currentTab === "conge" && (rawMotif === "JTEL" || rawMotif === "TP") && isMulti && enableRecurrence.checked) {
+    if (currentTab === "conge" && (rawMotif === "JTEL" || rawMotif === "TP") && enableRecurrence.checked) {
+      const freq = recurrenceFreq ? recurrenceFreq.value : "weekly";
       const selectedDows = dowCheckboxes.filter(cb => cb.checked).map(cb => Number(cb.value));
-      let createdHalf = 0;
+      const plan = planRecurrenceDates({
+        agent, debDay, finDay, freq, selectedDows, creneau,
+        agentCtx, feriesMap, demRows: demandesRows, planRows: [], evRows: eventsRows,
+      });
       const mult = creneau === "Journée entière" ? 2 : 1;
-      for (let d = debDay; d <= finDay; d++) {
-        const wd = dayNumWeekday(d);
-        if (wd === 0 || wd === 6 || !selectedDows.includes(wd)) continue;
-        if (feriesMap.has(dayNumToIso(d))) continue;
-        if (isJopOnSlot(agRow, d, creneau) || isTpOnSlot(agRow, d, creneau)) continue;
-        createdHalf += mult;
+      const includedEvCount = plan.eventConflicts.filter(evc => includedEventDays.has(evc.day)).length;
+      const totalDays = plan.readyDates.length + includedEvCount;
+      const freqLbl = RECURRENCE_FREQ_LABELS[freq] || "Récurrence";
+      countDisplay = (freq === "weekly" && selectedDows.length === 0)
+        ? "Choisissez au moins 1 jour"
+        : (totalDays + " date(s) — " + formatHalfDaysFr(totalDays * mult));
+      notes.push("Fréquence : " + freqLbl + ".");
+      if (plan.skipped.feries.length > 0) notes.push(plan.skipped.feries.length + " jour(s) férié(s) ignoré(s).");
+      if (plan.skipped.jop.length > 0) notes.push(plan.skipped.jop.length + " jour(s) JOP préservé(s).");
+      if (plan.skipped.tp.length > 0) notes.push(plan.skipped.tp.length + " jour(s) temps partiel préservé(s).");
+      if (plan.skipped.existants.length > 0) notes.push(plan.skipped.existants.length + " jour(s) déjà saisi(s) ignoré(s).");
+      if (plan.eventConflicts.length > 0) {
+        const skippedEv = plan.eventConflicts.length - includedEvCount;
+        alertHtml = "<strong>Opérations collectives détectées :</strong> " + plan.eventConflicts.length + " date(s) concernée(s) (" + includedEvCount + " maintenue(s), " + skippedEv + " ignorée(s)). Ajustez les cases dans le bloc récurrence.";
       }
-      countDisplay = selectedDows.length === 0 ? "Choisissez au moins 1 jour" : formatHalfDaysFr(createdHalf);
     } else {
       const includeOff = inclureWeCheckbox.checked || MOTIFS_WE_AUTO.has(normMotif);
       const preserveCycle = currentTab === "conge" && isMulti && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
@@ -3472,29 +3497,91 @@ __COMMON_JS_HELPERS__
     }
 
     const showRecurrence = currentTab === "conge"
-      && (motifCongeSelect.value === "JTEL" || motifCongeSelect.value === "TP")
-      && debDay !== null && finDay !== null && finDay > debDay;
+      && (motifCongeSelect.value === "JTEL" || motifCongeSelect.value === "TP");
     recurrenceBox.classList.toggle("hidden", !showRecurrence);
     if (!showRecurrence) {
       enableRecurrence.checked = false;
       recurrenceDaysBox.classList.add("hidden");
       recurrencePreview.textContent = "";
+      if (recurrenceEventsBox) {
+        recurrenceEventsBox.classList.add("hidden");
+        recurrenceEventsBox.innerHTML = "";
+      }
     } else {
       recurrenceDaysBox.classList.toggle("hidden", !enableRecurrence.checked);
       if (enableRecurrence.checked) {
+        if (!dateFinInput.value) {
+          dateFinInput.value = detectDefaultYearEndIso(dateDebutInput.value, feriesMap);
+        }
+        const freq = recurrenceFreq ? recurrenceFreq.value : "weekly";
+        if (recurrenceWeekdaysRow) {
+          recurrenceWeekdaysRow.classList.toggle("hidden", freq !== "weekly");
+        }
+        if (freq === "weekly" && debDay !== null && dowCheckboxes.every(cb => !cb.checked)) {
+          const wd = dayNumWeekday(debDay);
+          const matchCb = dowCheckboxes.find(cb => Number(cb.value) === wd);
+          if (matchCb) matchCb.checked = true;
+        }
+        const effFinParsed = parseDate2027(dateFinInput.value);
+        const effFinDay = (effFinParsed && !effFinParsed.error) ? toDayNum(effFinParsed.ts) : debDay;
         const selectedDows = dowCheckboxes.filter(cb => cb.checked).map(cb => Number(cb.value));
-        if (selectedDows.length === 0) {
-          recurrencePreview.textContent = "Cochez au moins un jour de la semaine.";
-        } else {
-          let count = 0;
-          for (let d = debDay; d <= finDay; d++) {
-            const wd = dayNumWeekday(d);
-            if (selectedDows.includes(wd) && !feriesMap.has(dayNumToIso(d))) count++;
+        if (debDay === null) {
+          recurrencePreview.textContent = "Choisissez le premier jour à poser ci-dessous.";
+          if (recurrenceEventsBox) {
+            recurrenceEventsBox.classList.add("hidden");
+            recurrenceEventsBox.innerHTML = "";
           }
-          recurrencePreview.textContent = count + " date(s) hors jours fériés.";
+        } else if (freq === "weekly" && selectedDows.length === 0) {
+          recurrencePreview.textContent = "Cochez au moins un jour de la semaine.";
+          if (recurrenceEventsBox) {
+            recurrenceEventsBox.classList.add("hidden");
+            recurrenceEventsBox.innerHTML = "";
+          }
+        } else {
+          const agent = getSelectedAgent();
+          const creneau = creneauSelect.value || "Journée entière";
+          const plan = planRecurrenceDates({
+            agent, debDay, finDay: effFinDay, freq, selectedDows, creneau,
+            agentCtx, feriesMap, demRows: demandesRows, planRows: [], evRows: eventsRows,
+          });
+          const validEvDays = new Set(plan.eventConflicts.map(e => e.day));
+          includedEventDays = new Set(Array.from(includedEventDays).filter(d => validEvDays.has(d)));
+          const totalReady = plan.readyDates.length + includedEventDays.size;
+          recurrencePreview.textContent = totalReady + " date(s) à créer (fériés, JOP, TP et saisies existantes ignorés).";
+          if (recurrenceEventsBox) {
+            if (plan.eventConflicts.length > 0) {
+              recurrenceEventsBox.classList.remove("hidden");
+              recurrenceEventsBox.innerHTML =
+                '<div class="rec-events-title">Opérations collectives sur cette série — cochez les dates où poser malgré tout :</div>' +
+                plan.eventConflicts.map(evc => {
+                  const checked = includedEventDays.has(evc.day) ? " checked" : "";
+                  return (
+                    '<label class="rec-event-item">' +
+                      '<input type="checkbox" class="rec-ev-cb" data-day="' + evc.day + '"' + checked + '>' +
+                      '<span><strong>' + escapeHtml(evc.fr) + '</strong> — ' + escapeHtml(evc.label) + '</span>' +
+                    '</label>'
+                  );
+                }).join("");
+              recurrenceEventsBox.querySelectorAll(".rec-ev-cb").forEach((cb) => {
+                cb.addEventListener("change", () => {
+                  const dVal = Number(cb.getAttribute("data-day"));
+                  if (cb.checked) includedEventDays.add(dVal);
+                  else includedEventDays.delete(dVal);
+                  updateFormConditionalUI();
+                });
+              });
+            } else {
+              recurrenceEventsBox.classList.add("hidden");
+              recurrenceEventsBox.innerHTML = "";
+            }
+          }
         }
       } else {
         recurrencePreview.textContent = "";
+        if (recurrenceEventsBox) {
+          recurrenceEventsBox.classList.add("hidden");
+          recurrenceEventsBox.innerHTML = "";
+        }
       }
     }
 
@@ -3576,6 +3663,8 @@ __COMMON_JS_HELPERS__
     motifCongeSelect.value = "";
     activiteSelect.value = "";
     enableRecurrence.checked = false;
+    if (recurrenceFreq) recurrenceFreq.value = "weekly";
+    includedEventDays = new Set();
     dowCheckboxes.forEach((cb) => { cb.checked = false; });
     inclureWeCheckbox.checked = false;
     if (!agentSelect.classList.contains("hidden") && keptAgent) {
@@ -4218,7 +4307,8 @@ __COMMON_JS_HELPERS__
     el.addEventListener("input", syncAgentPeriod);
     el.addEventListener("change", () => { showError(null); syncAgentPeriod(); });
   });
-  [enableRecurrence, inclureWeCheckbox, ...dowCheckboxes].forEach((el) => {
+  [enableRecurrence, recurrenceFreq, inclureWeCheckbox, ...dowCheckboxes].forEach((el) => {
+    if (!el) return;
     el.addEventListener("change", () => { clearConflictBox(); showError(null); updateFormConditionalUI(); });
   });
 
@@ -4289,31 +4379,36 @@ __COMMON_JS_HELPERS__
     const normMotif = normalizeMotifCode(motifConge || activiteLibre);
     const isRecurrenceMode = currentTab === "conge"
       && (motifConge === "JTEL" || motifConge === "TP")
-      && fin && fin.ts > deb.ts
       && enableRecurrence.checked;
 
     if (isRecurrenceMode) {
+      const freq = recurrenceFreq ? recurrenceFreq.value : "weekly";
       const selectedDows = dowCheckboxes.filter(cb => cb.checked).map(cb => Number(cb.value));
-      if (selectedDows.length === 0) {
+      if (freq === "weekly" && selectedDows.length === 0) {
         showError("Veuillez cocher au moins un jour de la semaine pour la récurrence.");
         return;
       }
+      const effFinIso = dateFinInput.value || detectDefaultYearEndIso(dateDebutInput.value, feriesMap);
+      const effFin = fin || parseDate2027(effFinIso);
+      const effFinDay = (effFin && !effFin.error) ? toDayNum(effFin.ts) : finDay;
       btnSubmit.disabled = true;
       btnSubmit.textContent = "Enregistrement...";
       try {
         const recRes = await buildRecurrenceActions(
-          agent, debDay, finDay, selectedDows, creneau, motifConge, commentaire, agentCtx, feriesMap
+          agent, debDay, effFinDay, selectedDows, creneau, motifConge, commentaire, agentCtx, feriesMap,
+          { freq, includedEventDays: Array.from(includedEventDays) }
         );
         if (recRes.actions.length === 0) {
           showError("Aucune date disponible sur cette période.");
           return;
         }
+        const freqLbl = RECURRENCE_FREQ_LABELS[freq] || "récurrence";
         await submitActionsAndShowRecap(recRes.actions, {
           agent,
           debutLabel: deb.label,
-          finLabel: fin.label,
+          finLabel: effFin ? effFin.label : deb.label,
           creneau,
-          motifDisplay: motifConge + " (récurrence hebdomadaire)",
+          motifDisplay: motifConge + " (" + freqLbl.toLowerCase() + ")",
           commentaire,
           statut: computeStatusLabel(motifConge, ""),
           recurrenceSummary: {
@@ -4472,6 +4567,7 @@ __COMMON_JS_HELPERS__
       grist.docApi.fetchTable("Demandes_Periodes").catch(() => null),
       grist.docApi.fetchTable("Evenements_Collectifs").catch(() => null),
       grist.docApi.fetchTable("Planning_HTML").catch(() => null),
+      loadPlanningYear(),
     ]);
     agentCtx = ctx;
     feriesMap = feries;

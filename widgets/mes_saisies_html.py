@@ -432,6 +432,7 @@ def generer_widget_mes_saisies(agents_choices=None):
         <button type="button" class="ms-pill" data-filter="refuse">Refusées</button>
       </div>
       <div class="ms-toolbar-tools">
+        <button type="button" class="ms-btn ms-btn-danger hidden" id="btnBulkDeleteJtel">Supprimer des JTEL en lot</button>
         <select class="ms-sort-select" id="msSortSelect" aria-label="Trier les saisies">
           <option value="date_desc">Tri : Date décroissante (déc. → janv.)</option>
           <option value="date_asc">Tri : Date croissante (janv. → déc.)</option>
@@ -504,6 +505,35 @@ def generer_widget_mes_saisies(agents_choices=None):
           <button type="submit" class="ms-btn ms-btn-primary" id="btnSaveEdit">Enregistrer</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <div id="bulkJtelModalBackdrop" class="ms-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bulkJtelModalTitle">
+    <div class="ms-modal">
+      <h2 id="bulkJtelModalTitle">Supprimer des JTEL en lot</h2>
+      <div id="bulkJtelModalErr" class="ms-modal-err" role="alert"></div>
+      <div class="ms-grid-2">
+        <div class="ms-field">
+          <label for="bulkJtelFromDate">À partir du</label>
+          <input type="date" id="bulkJtelFromDate" required>
+        </div>
+        <div class="ms-field">
+          <label for="bulkJtelDow">Jour de la semaine</label>
+          <select id="bulkJtelDow">
+            <option value="all">Tous les jours</option>
+            <option value="1">Lundi uniquement</option>
+            <option value="2">Mardi uniquement</option>
+            <option value="3">Mercredi uniquement</option>
+            <option value="4">Jeudi uniquement</option>
+            <option value="5">Vendredi uniquement</option>
+          </select>
+        </div>
+      </div>
+      <div id="bulkJtelPreview" style="margin:8px 0 12px;padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;max-height:160px;overflow-y:auto;"></div>
+      <div class="ms-modal-foot">
+        <button type="button" class="ms-btn" id="btnCancelBulkJtel">Annuler</button>
+        <button type="button" class="ms-btn ms-btn-danger" id="btnConfirmBulkJtel">Supprimer les JTEL</button>
+      </div>
     </div>
   </div>"""
 
@@ -920,7 +950,82 @@ def generer_widget_mes_saisies(agents_choices=None):
     showModalError(null);
   }
 
+  function getDeletableJtelRows(fromDay, dowFilter) {
+    const targetAgent = selectedAgentFilter && selectedAgentFilter !== "__ALL__"
+      ? selectedAgentFilter
+      : (!agentCtx.isManager ? agentCtx.connectedAgent : "");
+    return allDemands.filter((r) => {
+      if (targetAgent && r.Agent !== targetAgent) return false;
+      const motifNorm = normalizeMotifCode(r.Motif || r.Motif_Conge || "");
+      if (motifNorm !== "JTEL") return false;
+      if (r.Statut_Validation === "Refusée") return false;
+      if (!canAgentDeleteDemand(r, agentCtx)) return false;
+      const d1 = toDayNum(r.Date_Debut);
+      if (d1 === null) return false;
+      if (fromDay !== null && d1 < fromDay) return false;
+      if (dowFilter && dowFilter !== "all" && dayNumWeekday(d1) !== Number(dowFilter)) return false;
+      return true;
+    }).sort((a, b) => (toDayNum(a.Date_Debut) || 0) - (toDayNum(b.Date_Debut) || 0));
+  }
+
+  function updateBulkJtelButton() {
+    const btn = document.getElementById("btnBulkDeleteJtel");
+    if (!btn) return;
+    const canShow = getDeletableJtelRows(null, "all").length > 0;
+    btn.classList.toggle("hidden", !canShow);
+  }
+
+  function renderBulkJtelPreview() {
+    const fromInput = document.getElementById("bulkJtelFromDate");
+    const dowSelect = document.getElementById("bulkJtelDow");
+    const previewEl = document.getElementById("bulkJtelPreview");
+    const confirmBtn = document.getElementById("btnConfirmBulkJtel");
+    if (!fromInput || !previewEl || !confirmBtn) return;
+
+    const fromDay = fromInput.value ? toDayNum(fromInput.value) : null;
+    const dowVal = dowSelect ? dowSelect.value : "all";
+    const matches = getDeletableJtelRows(fromDay, dowVal);
+
+    if (matches.length === 0) {
+      previewEl.textContent = "Aucun JTEL supprimable trouvé à partir de cette date.";
+      confirmBtn.disabled = true;
+      return;
+    }
+    confirmBtn.disabled = false;
+    const datesPreview = matches.slice(0, 18).map(r => formatPeriode(r)).join(", ");
+    const more = matches.length > 18 ? " (et " + (matches.length - 18) + " autre(s))" : "";
+    previewEl.innerHTML =
+      "<strong>" + matches.length + " JTEL</strong> seront supprimés définitivement : " +
+      escapeHtml(datesPreview + more) + ".";
+  }
+
+  function openBulkJtelModal() {
+    const backdrop = document.getElementById("bulkJtelModalBackdrop");
+    const fromInput = document.getElementById("bulkJtelFromDate");
+    const dowSelect = document.getElementById("bulkJtelDow");
+    const errEl = document.getElementById("bulkJtelModalErr");
+    if (!backdrop || !fromInput) return;
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.remove("visible");
+    }
+    const allJtel = getDeletableJtelRows(null, "all");
+    const todayDay = Math.floor(Date.now() / 86400000);
+    const firstJtelDay = allJtel.length > 0 ? toDayNum(allJtel[0].Date_Debut) : null;
+    const defaultDay = (firstJtelDay !== null && todayDay < firstJtelDay) ? firstJtelDay : todayDay;
+    fromInput.value = dayNumToIso(defaultDay);
+    if (dowSelect) dowSelect.value = "all";
+    renderBulkJtelPreview();
+    backdrop.classList.add("open");
+  }
+
+  function closeBulkJtelModal() {
+    const backdrop = document.getElementById("bulkJtelModalBackdrop");
+    if (backdrop) backdrop.classList.remove("open");
+  }
+
   function renderList() {
+    updateBulkJtelButton();
     const rows = filteredRows();
     msCountEl.textContent = rows.length + " saisie" + (rows.length > 1 ? "s" : "");
     if (rows.length === 0) {
@@ -1082,6 +1187,41 @@ def generer_widget_mes_saisies(agents_choices=None):
     el.addEventListener("change", updateEditWeVisibility);
   });
   btnCancelEditEl.addEventListener("click", closeEditModal);
+
+  const btnBulkDeleteJtelEl = document.getElementById("btnBulkDeleteJtel");
+  const bulkJtelFromDateEl = document.getElementById("bulkJtelFromDate");
+  const bulkJtelDowEl = document.getElementById("bulkJtelDow");
+  const btnCancelBulkJtelEl = document.getElementById("btnCancelBulkJtel");
+  const btnConfirmBulkJtelEl = document.getElementById("btnConfirmBulkJtel");
+  const bulkJtelModalErrEl = document.getElementById("bulkJtelModalErr");
+
+  if (btnBulkDeleteJtelEl) btnBulkDeleteJtelEl.addEventListener("click", openBulkJtelModal);
+  if (btnCancelBulkJtelEl) btnCancelBulkJtelEl.addEventListener("click", closeBulkJtelModal);
+  if (bulkJtelFromDateEl) bulkJtelFromDateEl.addEventListener("change", renderBulkJtelPreview);
+  if (bulkJtelDowEl) bulkJtelDowEl.addEventListener("change", renderBulkJtelPreview);
+  if (btnConfirmBulkJtelEl) {
+    btnConfirmBulkJtelEl.addEventListener("click", async () => {
+      const fromDay = bulkJtelFromDateEl && bulkJtelFromDateEl.value ? toDayNum(bulkJtelFromDateEl.value) : null;
+      const dowVal = bulkJtelDowEl ? bulkJtelDowEl.value : "all";
+      const matches = getDeletableJtelRows(fromDay, dowVal);
+      if (matches.length === 0) return;
+      btnConfirmBulkJtelEl.disabled = true;
+      try {
+        const ids = matches.map(r => r.id);
+        await grist.docApi.applyUserActions([["BulkRemoveRecord", "Demandes_Periodes", ids]]);
+        closeBulkJtelModal();
+        await reloadDemands();
+        showBanner(ids.length + " JTEL supprimé(s) en lot.", false);
+      } catch (err) {
+        if (bulkJtelModalErrEl) {
+          bulkJtelModalErrEl.textContent = formatGristError(err);
+          bulkJtelModalErrEl.classList.add("visible");
+        }
+      } finally {
+        btnConfirmBulkJtelEl.disabled = false;
+      }
+    });
+  }
 
   editModalFormEl.addEventListener("submit", async (ev) => {
     ev.preventDefault();

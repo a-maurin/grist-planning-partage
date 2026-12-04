@@ -10,18 +10,19 @@ L'outil s'adapte à tout service grâce à une configuration centralisée : ann�
 
 ## Architecture technique
 
-Le classeur Grist repose sur douze tables créées automatiquement par script, avec deux tables principales intemporelles (`Planning` et `Synthese`) pour éviter tout millésime figé dans le schéma :
+Le classeur Grist repose sur treize tables créées automatiquement par script, avec deux tables principales intemporelles (`Planning` et `Synthese`) pour éviter tout millésime figé dans le schéma :
 
 - `Planning` : calendrier annuel quotidien avec calcul réactif `Etat_Agents` (JSON), effectifs présents globaux, `Effectifs_Par_Site` (JSON multi-sites), alertes de seuils et opérations collectives du jour ;
 - `Synthese` : compteurs annuels par agent et par code (`CA`, `CA n-1`, `FRAC`, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, `ST`, `DT`, `JFT`, `ASEN`, `ASIE`, `JTEL`, `FORM`, `BTSA`) calculés directement depuis `Planning.Etat_Agents` ;
 - `Agents` : annuaire des agents, implantations, droits gestionnaire, quotités, cycles JOP et grilles de temps partiel récurrent ;
-- `Demandes_Periodes` : déclarations de congés, télétravails et activités avec détection des chevauchements, audit automatique et demandes d'annulation ;
+- `Demandes_Periodes` : déclarations de congés, télétravails et activités (y compris la pose et la suppression en lot des `JTEL`) avec détection des chevauchements, audit automatique et demandes d'annulation ;
+- `Parametres_Synthese` : activation ou masquage des compteurs affichés dans « 📊 Ma synthèse » et « 📈 Synthèse annuelle » ;
 - `Referentiel_Codes`, `Types_Evenements`, `Evenements_Collectifs`, `Parametres`, `Jours_Feries`, `Vacances_Scolaires`, `Planning_HTML` et `Acces_Gestionnaires`.
 
-Dix-sept pages organisées en deux espaces composent l'interface (six pages côté agents et onze pages sous l'espace gestionnaires), sans aucun identifiant numérique de vue codé en dur :
+Dix-huit pages organisées en deux espaces composent l'interface (sept pages côté agents et onze pages sous l'espace gestionnaires), sans aucun identifiant numérique de vue codé en dur :
 
-- Espace agents : « 📍 Situation du jour », « 📅 Planning partagé » (vue interactive pleine page avec filtres d'en-tête figés sur `Date`, `Effectif`, `Opérations / Réunions` et chaque agent, réinitialisation rapide, ancrage du défilement et panneau de saisie intégré avec présence exceptionnelle contextuelle), « 👤 Mon espace » (semainier individuel et suivi « 📋 Mes saisies »), « 📝 Déclarer une activité ou un congé », « ⏱️ Mon rythme de travail » et « ❓ Aide et légende ».
-- Espace gestionnaires : « 🛡️ Espace Gestionnaires » (tableau de bord synthétique), « ⚖️ Arbitrages » (frise chronologique multi-sites pour les congés, arbitrage permanent des week-ends et jours fériés travaillés `ST`/`DT`/`JFT`, conflits opérationnels, seuils de sécurité, rythmes et bascule du mode prévisionnel), « 🗂️ Historique des saisies » (détection des chevauchements et export CSV UTF-8), « 🛠️ Saisie pour un tiers », « 📌 Événements et opérations », « 👥 Gestion des agents », « 📈 Synthèse annuelle », « ⚙️ Paramètres » (seuils et case `Compte_Absent` par type d'activité), « 🏷️ Légende des codes de service », « 🎉 Jours fériés » et « 🎒 Vacances scolaires ».
+- Espace agents : « 📍 Situation du jour », « 📅 Planning partagé » (vue interactive pleine page avec filtres d'en-tête figés sur `Date`, `Effectif`, `Opérations / Réunions` et chaque agent, réinitialisation rapide, ancrage du défilement et panneau de saisie intégré avec pose de `JTEL` en lot), « 👤 Mon espace » (semainier individuel et suivi « 📋 Mes saisies » avec suppression en lot des `JTEL`), « 📝 Déclarer une activité ou un congé », « ⏱️ Mon rythme de travail », « 📊 Ma synthèse » (compteurs individuels filtrés `> 0`, rythme actif, demandes en attente et récapitulatif mensuel imprimable) et « ❓ Aide et légende ».
+- Espace gestionnaires : « 🛡️ Espace Gestionnaires » (tableau de bord synthétique), « ⚖️ Arbitrages » (frise chronologique multi-sites pour les congés, arbitrage permanent des week-ends et jours fériés travaillés `ST`/`DT`/`JFT`, conflits opérationnels, seuils de sécurité, rythmes et bascule du mode prévisionnel), « 🗂️ Historique des saisies » (détection des chevauchements et export CSV UTF-8), « 🛠️ Saisie pour un tiers », « 📌 Événements et opérations », « 👥 Gestion des agents », « 📈 Synthèse annuelle », « ⚙️ Paramètres » (seuils, case `Compte_Absent` par type d'activité et section « 📊 Compteurs affichés dans la synthèse »), « 🏷️ Légende des codes de service », « 🎉 Jours fériés » et « 🎒 Vacances scolaires ».
 
 Les guides détaillés figurent dans [docs/guide_utilisateur_planning_grist.md](docs/guide_utilisateur_planning_grist.md), [docs/tutoriel_agents_editeurs.md](docs/tutoriel_agents_editeurs.md) et [docs/tutoriel_gestionnaires_proprietaires.md](docs/tutoriel_gestionnaires_proprietaires.md).
 
@@ -31,7 +32,7 @@ La sécurité repose sur les règles d'accès granulaires natives de Grist via l
 
 - Propriétaire (`user.Access == OWNER`) : seul habilité à modifier la structure du classeur (`-S` bloqué pour tout autre utilisateur) ;
 - Gestionnaire (`user.Agent.Actif and user.Agent.Est_Gestionnaire`) : dispose des pleins pouvoirs (`+R+U+C+D`) sur le pilotage, l'arbitrage, l'annuaire et les référentiels ;
-- Agent actif (`user.Agent.Actif`) : consulte le planning collectif en lecture seule, ne voit que ses propres déclarations dans `Demandes_Periodes` et ses propres compteurs dans `Synthese`, dépose ses congés/activités et propose ses changements de rythme ;
+- Agent actif (`user.Agent.Actif`) : consulte le planning collectif en lecture seule, lit les compteurs activés dans `Parametres_Synthese`, ne voit que ses propres déclarations dans `Demandes_Periodes` et ses propres compteurs dans `Synthese`, dépose ses congés/activités et propose ses changements de rythme ;
 - Compte extérieur ou inactif : accès totalement bloqué (`-R-U-C-D`).
 
 Avant chaque application des règles, une sauvegarde JSON horodatée est enregistrée localement dans `sauvegardes_acl/` (ignoré par Git). En cas d'anomalie, la restauration s'effectue automatiquement ou manuellement via :

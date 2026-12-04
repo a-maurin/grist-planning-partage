@@ -7,14 +7,15 @@ Le planning partagé sur Grist s'utilise directement depuis votre navigateur. Vo
 1. Ouvrez le lien du planning partagé transmis par votre service.
 2. Connectez-vous avec votre compte professionnel Grist (ou ProConnect selon votre instance).
 
-## 2. Les six pages de votre espace
+## 2. Les sept pages de votre espace
 
 1. **📍 Situation du jour** : affiche en plein écran qui est présent en service (avec l'activité prévue), en télétravail, en activité comptée absente, en congé ou en repos pour la journée choisie, ainsi que les événements collectifs du jour.
 2. **📅 Planning partagé** : présente le calendrier collectif annuel des agents actifs avec filtres par implantation (si votre service est multi-sites), sélecteur de mois, ligne de filtres d'en-tête sur `Date`, `Effectif`, `Opérations / Réunions` et par agent, surbrillance des vacances scolaires et panneau de déclaration intégré.
 3. **👤 Mon espace** : réunit côte à côte votre semainier personnel à gauche et le bloc guidé « 📋 Mes saisies » à droite.
 4. **📝 Déclarer une activité ou un congé** : offre le même formulaire de déclaration en pleine page.
 5. **⏱️ Mon rythme de travail** : affiche votre rythme actuel à gauche et permet à droite de proposer un changement de rythme annuel et, si votre quotité est inférieure à 100 %, de cocher vos demi-journées fixes de temps partiel du lundi au vendredi.
-6. **❓ Aide et légende** : regroupe le mémo rapide et la signification de tous les codes utilisés sur le planning.
+6. **📊 Ma synthèse** : affiche vos compteurs annuels validés par famille (`> 0` et activés dans les paramètres), votre rythme actif, vos demandes encore en attente et un récapitulatif mensuel imprimable.
+7. **❓ Aide et légende** : regroupe le mémo rapide et la signification de tous les codes utilisés sur le planning.
 
 ## 3. Poser un congé, du télétravail ou une activité
 
@@ -23,8 +24,9 @@ Dans le formulaire (sur « 📅 Planning partagé » ou « 📝 Déclarer une ac
 1. Indiquez la date de début dans l'année du planning et laissez la date de fin vide pour une journée ou demi-journée isolée. Sur plusieurs jours, les week-ends et jours fériés sont exclus automatiquement (ne cochez l'inclusion que pour un week-end ou férié travaillé).
 2. Choisissez le créneau (`Journée entière`, `Matin uniquement` ou `Après-midi uniquement`).
 3. Sélectionnez l'onglet « Congé ou télétravail » (motifs `CA`, `CA n-1`, `RT`, `FRAC`, `RH`, `JOP`, `RC`, `JTEL`, `ASA`, `AM`, `TP`) ou l'onglet « Activité ou mission » (missions de terrain, réunions, formations, appui technique, astreintes et travaux week-end). Les activités de service, les astreintes (`ASEN`, `ASIE`) et `JTEL` sont validées d'office ; les week-ends et jours fériés travaillés (`ST`, `DT`, `JFT`) sont en revanche toujours soumis à arbitrage gestionnaire (même en période de saisie prévisionnelle) et s'affichent en pointillés (`ST ?`, `DT ?`, `JFT ?`) jusqu'à validation.
-4. En cas de période multi-jours sur un congé courant (`CA`, `CA n-1`, `RT`, `FRAC`, `RC`, `ASA`), vos JOP et vos demi-journées de temps partiel récurrent sont préservés automatiquement.
-5. Si vous saisissez une période qui chevauche une déclaration déjà enregistrée sur la même demi-journée, le formulaire propose soit de remplacer une saisie encore modifiable, soit de passer par « 📋 Mes saisies » pour demander l'annulation d'un congé déjà validé.
+4. Pour poser des jours de télétravail (`JTEL`) en lot, cochez « Poser en lot (récurrence sur la période) » après avoir sélectionné `JTEL`, choisissez la fréquence (chaque semaine, toutes les 2, 3 ou 4 semaines) et le premier jour à poser : la date de fin se pré-remplit jusqu'au 31 décembre de l'année du planning. Les jours fériés, JOP, temps partiels et saisies existantes sur le même créneau sont ignorés automatiquement ; les opérations collectives apparaissent en avertissement avec une case individuelle par date.
+5. En cas de période multi-jours sur un congé courant (`CA`, `CA n-1`, `RT`, `FRAC`, `RC`, `ASA`), vos JOP et vos demi-journées de temps partiel récurrent sont préservés automatiquement.
+6. Si vous saisissez une période qui chevauche une déclaration déjà enregistrée sur la même demi-journée, le formulaire propose soit de remplacer une saisie encore modifiable, soit de passer par « 📋 Mes saisies » pour demander l'annulation d'un congé déjà validé.
 
 ## 4. Modifier, supprimer ou annuler une saisie dans « 📋 Mes saisies »
 
@@ -33,3 +35,4 @@ Dans le formulaire (sur « 📅 Planning partagé » ou « 📝 Déclarer une ac
 1. Pour une activité, une demande encore « En attente » ou un congé posé en mode prévisionnel libre, cliquez sur **Modifier** ou sur **Supprimer** (avec confirmation en ligne).
 2. Pour un congé ou un week-end/jour férié travaillé (`ST`, `DT`, `JFT`) déjà validé par un gestionnaire, cliquez sur **Demander l'annulation** (ou sur **Retirer ma demande d'annulation** tant qu'elle n'a pas été arbitrée).
 3. Pour déclarer une présence exceptionnelle sur un JOP, un créneau de temps partiel automatique, un événement collectif ou une journée isolée dans une plage multi-jours, cliquez sur la case concernée dans « 📅 Planning partagé » puis sur le bouton contextuel **Déclarer présent ce créneau** (ou utilisez l'onglet **Présence exceptionnelle** dans « 📝 Déclarer une activité ou un congé »). Pour retirer une saisie simple, cliquez directement sur **Supprimer**.
+4. Si vous changez de jour de télétravail en cours d'année, cliquez sur **Supprimer des JTEL en lot** dans la barre d'outils de « 📋 Mes saisies », choisissez la date de départ (et éventuellement un jour de la semaine précis), vérifiez l'aperçu et confirmez la suppression groupée.
