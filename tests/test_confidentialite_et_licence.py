@@ -175,3 +175,35 @@ def test_aide_legende_ui_attribution_when_present():
         return
     content = open(aide_path, "r", encoding="utf-8").read()
     assert UI_ATTRIBUTION_LINE in content
+
+
+def test_neutralite_et_absence_references_internes():
+    """Vérifie l'absence totale de références internes ou millésimes figés dans le code et le base64 de synthèse."""
+    import base64
+
+    interdits = (
+        "SD21",
+        "Dijon",
+        "Montbard",
+        "Planning_2027",
+        "Synthese_2027",
+        "configurer_semainier_et_espace",
+        "configurer_droits_grist",
+    )
+    for rel_path, full_path in _iter_repo_files():
+        if rel_path.startswith("tests/"):
+            continue
+        if not rel_path.endswith((".py", ".md", ".txt")):
+            continue
+        content = open(full_path, "r", encoding="utf-8").read()
+        for mot in interdits:
+            assert mot not in content, f"Référence interne interdite ({mot}) dans {rel_path}"
+
+    # Vérification spécifique du template base64 décodé de widgets/formule_synthese_html.py
+    from widgets.formule_synthese_html import FORMULE_SYNTHESE_HTML
+
+    m = re.search(r"base64\.b64decode\(['\"]([A-Za-z0-9+/=]+)['\"]\)", FORMULE_SYNTHESE_HTML)
+    assert m is not None
+    tpl_html = base64.b64decode(m.group(1)).decode("utf-8")
+    for mot in interdits + ("2027",):
+        assert mot not in tpl_html, f"Référence interdite ({mot}) dans le template base64 de synthèse"

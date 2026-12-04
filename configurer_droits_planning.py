@@ -64,6 +64,7 @@ RESSOURCES_ACL = [
     {"tableId": "Agents", "colIds": "Est_Connecte"},
     {"tableId": "Agents", "colIds": "*"},
     {"tableId": "Parametres", "colIds": "*"},
+    {"tableId": "Parametres_Synthese", "colIds": "*"},
     {"tableId": "Jours_Feries", "colIds": "*"},
     {"tableId": "Vacances_Scolaires", "colIds": "*"},
     {"tableId": "Acces_Gestionnaires", "colIds": "*"},
@@ -223,6 +224,14 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         regles.append({"resource": r(table_ro), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": f"Lecture seule pour les agents actifs ({table_ro})"})
         regles.append({"resource": r(table_ro), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": f"Connexion requise ({table_ro})"})
         pos += 1.0
+
+    # 2 bis. Parametres_Synthese : lecture seule pour les agents actifs, gestion complète pour les gestionnaires
+    regles.extend([
+        {"resource": r("Parametres_Synthese"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Gestionnaires pleins pouvoirs sur Parametres_Synthese"},
+        {"resource": r("Parametres_Synthese"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": "Lecture des compteurs actifs pour les agents"},
+        {"resource": r("Parametres_Synthese"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise sur Parametres_Synthese"},
+    ])
+    pos += 1.0
 
     # 3. Synthese : compteurs individuels pour l'agent connecté
     regles.extend([

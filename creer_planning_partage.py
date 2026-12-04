@@ -6,8 +6,8 @@ Création et peuplement initial idempotent du classeur Grist « Planning partag�
 
 Ce script réalise les opérations suivantes :
 1. Recherche ou création de l'espace de travail et du document Grist si DOC_ID n'est pas fourni ;
-2. Création des 12 tables métier (dont Planning et Synthese, sans millésime figé dans le schéma) ;
-3. Suppression de Table1 uniquement après vérification de la présence des 12 tables métier ;
+2. Création des 13 tables métier (dont Planning, Synthese et Parametres_Synthese, sans millésime figé dans le schéma) ;
+3. Suppression de Table1 uniquement après vérification de la présence des 13 tables métier ;
 4. Peuplement idempotent des référentiels (Parametres, Referentiel_Codes, Types_Evenements,
    Jours_Feries calculés pour PLANNING_ANNEE, Vacances_Scolaires Zones A/B/C, 365/366 dates,
    lignes témoins, agents initiaux et données de démonstration optionnelles).
@@ -54,7 +54,28 @@ TABLES_METIER = (
     "Vacances_Scolaires",
     "Planning_HTML",
     "Acces_Gestionnaires",
+    "Parametres_Synthese",
 )
+
+PARAMETRES_SYNTHESE_DEFAULTS = [
+    ("CA", "Congé annuel", "Congés annuels", 1),
+    ("CA_N_1", "Reliquat congé annuel (CA n-1)", "Congés annuels", 2),
+    ("FRAC", "Congé de fractionnement", "Congés annuels", 3),
+    ("RT", "RTT", "RTT, repos et temps partiel", 4),
+    ("JOP", "Jour d'option (JOP)", "RTT, repos et temps partiel", 5),
+    ("RC", "Repos compensateur", "RTT, repos et temps partiel", 6),
+    ("TP", "Temps partiel", "RTT, repos et temps partiel", 7),
+    ("ASA", "Autorisation spéciale d'absence", "Absences autorisées et maladie", 8),
+    ("AM", "Arrêt maladie", "Absences autorisées et maladie", 9),
+    ("ST", "Samedi travaillé", "Sujétions week-end et fériés", 10),
+    ("DT", "Dimanche travaillé", "Sujétions week-end et fériés", 11),
+    ("JFT", "Jour férié travaillé", "Sujétions week-end et fériés", 12),
+    ("ASEN", "Astreinte encadrant", "Astreintes", 13),
+    ("ASIE", "Astreinte technique", "Astreintes", 14),
+    ("JTEL", "Télétravail", "Télétravail, formation et BTSA", 15),
+    ("FORM", "Formation reçue", "Télétravail, formation et BTSA", 16),
+    ("BTSA", "Activité BTSA", "Télétravail, formation et BTSA", 17),
+]
 
 REFERENTIEL_CODES_INITIAUX = [
     ("JF", "Jour férié", "Férié", "#2196F3", "Jour férié"),
@@ -534,6 +555,23 @@ def _definitions_tables_initiales():
                 {"id": "Accueil_Gestionnaires_HTML", "fields": {"label": "Accueil gestionnaires (HTML)", "type": "Text"}},
             ],
         },
+        {
+            "id": "Parametres_Synthese",
+            "columns": [
+                {"id": "Code", "fields": {"label": "Code", "type": "Text"}},
+                {"id": "Libelle", "fields": {"label": "Type de jour", "type": "Text"}},
+                {"id": "Famille", "fields": {"label": "Famille", "type": "Text"}},
+                {
+                    "id": "Afficher_Synthese",
+                    "fields": {
+                        "label": "Afficher dans la synthèse",
+                        "type": "Bool",
+                        "widgetOptions": json.dumps({"widget": "CheckBox"}),
+                    },
+                },
+                {"id": "Ordre", "fields": {"label": "Ordre", "type": "Int"}},
+            ],
+        },
     ]
 
 
@@ -648,6 +686,40 @@ def peupler_donnees_initiales(
         api_url, headers, doc_id, "Parametres",
         [p for p in params_attendus if p["Cle"] not in params_existants],
     )
+
+    # 1 bis. Parametres_Synthese (synchronisation idempotente non destructive de Afficher_Synthese)
+    ps_existants = {
+        str(rec["fields"].get("Code") or "").strip(): rec
+        for rec in _lire_enregistrements(api_url, headers, doc_id, "Parametres_Synthese")
+    }
+    ps_a_ajouter = []
+    ps_a_patcher = []
+    for code, libelle, famille, ordre in PARAMETRES_SYNTHESE_DEFAULTS:
+        if code not in ps_existants:
+            ps_a_ajouter.append({
+                "Code": code,
+                "Libelle": libelle,
+                "Famille": famille,
+                "Afficher_Synthese": True,
+                "Ordre": ordre,
+            })
+        else:
+            rec = ps_existants[code]
+            flds = rec.get("fields", {})
+            if flds.get("Libelle") != libelle or flds.get("Famille") != famille or flds.get("Ordre") != ordre:
+                ps_a_patcher.append({
+                    "id": rec["id"],
+                    "fields": {"Libelle": libelle, "Famille": famille, "Ordre": ordre},
+                })
+    _ajouter_enregistrements(api_url, headers, doc_id, "Parametres_Synthese", ps_a_ajouter)
+    if ps_a_patcher:
+        r_ps_patch = requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/Parametres_Synthese/records",
+            headers=headers,
+            json={"records": ps_a_patcher},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_ps_patch, "maj Parametres_Synthese")
 
     # 2. Referentiel_Codes
     codes_existants = {
@@ -832,7 +904,7 @@ def peupler_donnees_initiales(
 
 
 def initialiser_classeur(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
-    """Point d'entrée complet : obtient/crée le document, crée les 12 tables et peuple les référentiels."""
+    """Point d'entrée complet : obtient/crée le document, crée les 13 tables et peuple les référentiels."""
     if not api_url or not headers:
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}

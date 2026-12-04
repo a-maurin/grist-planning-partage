@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # -*- coding: utf-8 -*-
 """
-Déploiement idempotent des 6 pages de l'espace agents dans Grist (zéro ID numérique en dur).
+Déploiement idempotent des 7 pages de l'espace agents dans Grist (zéro ID numérique en dur).
 
 Toutes les tables, colonnes, vues, sections et entrées de menu sont résolues dynamiquement
 par leur nom. Les modules de widgets complets (Lot 3) sont chargés automatiquement lorsqu'ils
@@ -12,7 +12,15 @@ sont présents, avec repli neutre minimal pour garantir le découplage et les te
 import json
 import requests
 
-from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials, verifier_reponse_grist
+from config import (
+    DOC_ID,
+    PLANNING_ANNEE,
+    SERVICE_NOM,
+    TABLE_PLANNING,
+    TABLE_SYNTHESE,
+    get_grist_credentials,
+    verifier_reponse_grist,
+)
 
 REQUEST_TIMEOUT = 20
 
@@ -24,6 +32,7 @@ VUE_PLANNING = "📅 Planning partagé"
 VUE_MON_ESPACE = "👤 Mon espace"
 VUE_DECLARER = "📝 Déclarer une activité ou un congé"
 VUE_RYTHME = "⏱️ Mon rythme de travail"
+VUE_MA_SYNTHESE = "📊 Ma synthèse"
 VUE_AIDE = "❓ Aide et légende"
 
 # Pages créées automatiquement par Grist à la création des tables brutes, à retirer du menu latéral
@@ -38,6 +47,7 @@ TABLES_BRUTES_A_MASQUER = frozenset({
     "Types_Evenements",
     "Evenements_Collectifs",
     "Parametres",
+    "Parametres_Synthese",
     "Jours_Feries",
     "Vacances_Scolaires",
     "Planning_HTML",
@@ -86,6 +96,34 @@ def _lire_table(api_url, headers, doc_id, table_id):
     r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/records", headers=headers, timeout=REQUEST_TIMEOUT)
     verifier_reponse_grist(r, f"lecture {table_id}")
     return r.json().get("records", [])
+
+
+def maj_colonnes_formules_rest(api_url, headers, doc_id, table_id, colonnes_formules):
+    """Met à jour les colonnes formules d'une table via PATCH /columns uniquement si modifiées (sans /apply)."""
+    r_cols = requests.get(
+        f"{api_url}/docs/{doc_id}/tables/{table_id}/columns",
+        headers=headers,
+        timeout=REQUEST_TIMEOUT,
+    )
+    verifier_reponse_grist(r_cols, f"lecture colonnes {table_id}")
+    existantes = {c["id"]: c.get("fields", {}) for c in r_cols.json().get("columns", [])}
+
+    a_patcher = []
+    for col_id, formula in colonnes_formules:
+        cur = existantes.get(col_id, {})
+        if cur.get("isFormula") is True and cur.get("formula") == formula:
+            continue
+        a_patcher.append({"id": col_id, "fields": {"isFormula": True, "formula": formula}})
+
+    if a_patcher:
+        r_patch = requests.patch(
+            f"{api_url}/docs/{doc_id}/tables/{table_id}/columns",
+            headers=headers,
+            json={"columns": a_patcher},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_patch, f"PATCH colonnes {table_id}")
+    return len(a_patcher)
 
 
 def resoudre_tables_et_colonnes(api_url, headers, doc_id):
@@ -195,7 +233,7 @@ def realigner_pages(api_url, headers, doc_id, ordre_pages):
         verifier_reponse_grist(r_upd, "réalignement _grist_Pages")
 
 
-def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, titre, options="", description=""):
+def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, titre, options="", description="", sort_col_refs=None):
     """Retrouve ou crée une section sur une vue par (view_id, parentKey, title/tableRef)."""
     sections = _lire_table(api_url, headers, doc_id, "_grist_Views_section")
     sec = next(
@@ -216,6 +254,8 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
     }
     if description:
         fields["description"] = description
+    if sort_col_refs is not None:
+        fields["sortColRefs"] = sort_col_refs
 
     if sec:
         sec_id = sec["id"]
@@ -239,7 +279,7 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
             "chartType": "",
             "layoutSpec": "",
             "filterSpec": "",
-            "sortColRefs": "[]",
+            "sortColRefs": sort_col_refs if sort_col_refs is not None else "[]",
             "linkSrcSectionRef": 0,
             "linkSrcColRef": 0,
             "linkTargetColRef": 0,
@@ -264,12 +304,12 @@ def appliquer_layout_vue(api_url, headers, doc_id, view_id, layout_dict):
 
 
 def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
-    """Déploie de manière idempotente les 6 pages de l'espace agents."""
+    """Déploie de manière idempotente les 7 pages de l'espace agents."""
     if not api_url or not headers:
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    # 1. Mise à jour des colonnes HTML de Planning_HTML et Agents
+    # 1. Mise à jour des colonnes HTML de Planning_HTML et Agents via REST /columns (sans /apply)
     formule_planning = _resoudre_contenu_widget(
         "widgets.formule_infobulles", "FORMULE_PLANNING_COLLECTIF",
         lambda: f'return "<div>Planning partagé {SERVICE_NOM} {annee}</div>"',
@@ -287,23 +327,30 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         lambda: 'return "<div>Semainier individuel</div>"',
     )
 
-    r_apply = requests.post(
-        f"{api_url}/docs/{doc_id}/apply",
-        headers=headers,
-        json=[
-            ["ModifyColumn", "Planning_HTML", "Html", {"isFormula": True, "formula": formule_planning}],
-            ["ModifyColumn", "Planning_HTML", "Situation_du_jour_HTML_unifie_", {"isFormula": True, "formula": formule_situation}],
-            ["ModifyColumn", "Planning_HTML", "Aide_et_legende_HTML_", {"isFormula": True, "formula": formule_aide}],
-            ["ModifyColumn", "Agents", "Semainier_HTML", {"isFormula": True, "formula": formule_semainier}],
+    maj_colonnes_formules_rest(
+        api_url,
+        headers,
+        doc_id,
+        "Planning_HTML",
+        [
+            ("Html", formule_planning),
+            ("Situation_du_jour_HTML_unifie_", formule_situation),
+            ("Aide_et_legende_HTML_", formule_aide),
         ],
-        timeout=REQUEST_TIMEOUT,
     )
-    verifier_reponse_grist(r_apply, "apply configurer_vues_agents")
+    maj_colonnes_formules_rest(
+        api_url,
+        headers,
+        doc_id,
+        "Agents",
+        [("Semainier_HTML", formule_semainier)],
+    )
 
     tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
     t_plan_html = tables_ref["Planning_HTML"]
     t_agents = tables_ref["Agents"]
     t_demandes = tables_ref["Demandes_Periodes"]
+    t_synthese = tables_ref[TABLE_SYNTHESE]
 
     # 2. Génération des widgets interactifs (ou replis minimaux avant Lot 3)
     html_planning_interactif = _resoudre_contenu_widget(
@@ -322,6 +369,14 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         "widgets.rythme_html", "generer_widget_rythme",
         lambda: "<!doctype html><html><body><h1>Mon rythme de travail</h1></body></html>",
     )
+    try:
+        from widgets.ma_synthese_html import generer_widget_ma_synthese
+        html_ma_synthese = generer_widget_ma_synthese(
+            planning_table=TABLE_PLANNING,
+            synthese_table=TABLE_SYNTHESE,
+        )
+    except Exception:
+        html_ma_synthese = "<!doctype html><html><body><h1>Ma synthèse</h1></body></html>"
 
     resultats = {}
 
@@ -377,7 +432,17 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
     appliquer_layout_vue(api_url, headers, doc_id, v_ryth, {"children": [{"size": 100, "leaf": s_ryth}], "collapsed": []})
     resultats[VUE_RYTHME] = {"view_id": v_ryth, "section_ids": [s_ryth]}
 
-    # Page 6 : Aide et légende
+    # Page 6 : Ma synthèse (sous Mon espace)
+    v_masyn = assurer_vue_et_page(api_url, headers, doc_id, VUE_MA_SYNTHESE, page_pos=3.3, indentation=1)
+    s_masyn = assurer_section(
+        api_url, headers, doc_id, v_masyn, t_synthese, "custom", VUE_MA_SYNTHESE,
+        options=construire_options_custom_builder(html_ma_synthese, access="full"),
+        description="Synthèse individuelle des compteurs, du rythme actif et de la répartition mensuelle.",
+    )
+    appliquer_layout_vue(api_url, headers, doc_id, v_masyn, {"children": [{"size": 100, "leaf": s_masyn}], "collapsed": []})
+    resultats[VUE_MA_SYNTHESE] = {"view_id": v_masyn, "section_ids": [s_masyn]}
+
+    # Page 7 : Aide et légende
     v_aide = assurer_vue_et_page(api_url, headers, doc_id, VUE_AIDE, page_pos=4.0, indentation=0)
     s_aide = assurer_section(
         api_url, headers, doc_id, v_aide, t_plan_html, "custom", VUE_AIDE,
@@ -386,7 +451,7 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
     appliquer_layout_vue(api_url, headers, doc_id, v_aide, {"children": [{"size": 100, "leaf": s_aide}], "collapsed": []})
     resultats[VUE_AIDE] = {"view_id": v_aide, "section_ids": [s_aide]}
 
-    # Retirer les pages par défaut des tables brutes et réaligner l'ordre/indentation des 6 pages agents
+    # Retirer les pages par défaut des tables brutes et réaligner l'ordre/indentation des 7 pages agents
     nettoyer_pages_tables_brutes(api_url, headers, doc_id)
     realigner_pages(api_url, headers, doc_id, [
         (v_sit, 1.0, 0),
@@ -394,6 +459,7 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         (v_esp, 3.0, 0),
         (v_decl, 3.1, 1),
         (v_ryth, 3.2, 1),
+        (v_masyn, 3.3, 1),
         (v_aide, 4.0, 0),
     ])
 

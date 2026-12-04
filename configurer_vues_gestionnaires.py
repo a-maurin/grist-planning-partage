@@ -8,17 +8,20 @@ Toutes les tables, colonnes, vues et sections sont résolues dynamiquement par l
 Les widgets gestionnaires (Lot 3) se branchent automatiquement sans modification de ce script.
 """
 
+import json
 import requests
 
 from config import DOC_ID, PLANNING_ANNEE, SERVICE_NOM, get_grist_credentials, verifier_reponse_grist
 from configurer_vues_agents import (
     REQUEST_TIMEOUT,
+    _lire_table,
     _resoudre_contenu_widget,
     appliquer_layout_vue,
     assurer_section,
     assurer_vue_et_page,
     construire_options_custom_builder,
     construire_options_renderhtml,
+    maj_colonnes_formules_rest,
     nettoyer_pages_tables_brutes,
     realigner_pages,
     resoudre_tables_et_colonnes,
@@ -42,6 +45,47 @@ DESC_SECTION_TYPES_EVENEMENTS = (
     "des effectifs présents (journée ou demi-journée) tout en conservant une déclaration directe "
     "sans validation hiérarchique."
 )
+DESC_SECTION_PARAMETRES_SYNTHESE = (
+    "Cochez les types de jours autorisés dans Ma synthèse et Synthèse annuelle. "
+    "Les codes décochés sont masqués immédiatement."
+)
+
+
+def _synchroniser_champs_parametres_synthese(api_url, headers, doc_id, sec_id, cols_ref):
+    """Expose Code, Libelle, Famille, Afficher_Synthese et masque la colonne technique Ordre."""
+    visible_col_order = [
+        cols_ref[("Parametres_Synthese", cid)]
+        for cid in ("Code", "Libelle", "Famille", "Afficher_Synthese")
+        if ("Parametres_Synthese", cid) in cols_ref
+    ]
+    ordre_col_ref = cols_ref.get(("Parametres_Synthese", "Ordre"))
+
+    all_fields = _lire_table(api_url, headers, doc_id, "_grist_Views_section_field")
+    sec_fields = [f for f in all_fields if f["fields"].get("parentId") == sec_id]
+    existing_by_colref = {f["fields"].get("colRef"): f["id"] for f in sec_fields}
+
+    to_create = [
+        {"fields": {"parentId": sec_id, "colRef": cref, "parentPos": float(pos)}}
+        for pos, cref in enumerate(visible_col_order, start=1)
+        if cref not in existing_by_colref
+    ]
+    if to_create:
+        r_add = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Views_section_field/records",
+            headers=headers,
+            json={"records": to_create},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_add, "création champs Parametres_Synthese")
+
+    if ordre_col_ref and ordre_col_ref in existing_by_colref:
+        r_del = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/_grist_Views_section_field/data/delete",
+            headers=headers,
+            json=[existing_by_colref[ordre_col_ref]],
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_del, "masquage colonne Ordre Parametres_Synthese")
 
 
 def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
@@ -50,7 +94,7 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    # 1. Formules HTML hébergées par Acces_Gestionnaires
+    # 1. Formules HTML hébergées par Acces_Gestionnaires (REST /columns, sans /apply)
     formule_synthese = _resoudre_contenu_widget(
         "widgets.formule_synthese_html", "FORMULE_SYNTHESE_HTML",
         lambda: f'return "<div>Synthèse annuelle {SERVICE_NOM} {annee}</div>"',
@@ -60,21 +104,22 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         lambda: f'return "<div>Tableau de bord gestionnaires — {SERVICE_NOM}</div>"',
     )
 
-    r_apply = requests.post(
-        f"{api_url}/docs/{doc_id}/apply",
-        headers=headers,
-        json=[
-            ["ModifyColumn", "Acces_Gestionnaires", "Synthese_Html", {"isFormula": True, "formula": formule_synthese}],
-            ["ModifyColumn", "Acces_Gestionnaires", "Accueil_Gestionnaires_HTML", {"isFormula": True, "formula": formule_accueil_ges}],
+    maj_colonnes_formules_rest(
+        api_url,
+        headers,
+        doc_id,
+        "Acces_Gestionnaires",
+        [
+            ("Synthese_Html", formule_synthese),
+            ("Accueil_Gestionnaires_HTML", formule_accueil_ges),
         ],
-        timeout=REQUEST_TIMEOUT,
     )
-    verifier_reponse_grist(r_apply, "apply configurer_vues_gestionnaires")
 
     tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
     t_ges = tables_ref["Acces_Gestionnaires"]
     t_ev = tables_ref["Evenements_Collectifs"]
     t_params = tables_ref["Parametres"]
+    t_params_syn = tables_ref.get("Parametres_Synthese")
     t_types = tables_ref["Types_Evenements"]
     t_codes = tables_ref["Referentiel_Codes"]
     t_feries = tables_ref["Jours_Feries"]
@@ -154,18 +199,41 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
     appliquer_layout_vue(api_url, headers, doc_id, v_syn, {"children": [{"size": 100, "leaf": s_syn}], "collapsed": []})
     resultats[VUE_SYNTHESE] = {"view_id": v_syn, "section_ids": [s_syn]}
 
-    # Page 14 : Paramètres (Seuils d'effectifs + Types d'événements avec Compte_Absent)
+    # Page 14 : Paramètres (Seuils d'effectifs + Types d'événements + Compteurs affichés dans la synthèse)
     v_par = assurer_vue_et_page(api_url, headers, doc_id, VUE_PARAMETRES, page_pos=5.7, indentation=1)
     s_par = assurer_section(api_url, headers, doc_id, v_par, t_params, "record", "Seuils d'effectifs de sécurité")
     s_types = assurer_section(
         api_url, headers, doc_id, v_par, t_types, "record", "Types d'événements et opérations",
         description=DESC_SECTION_TYPES_EVENEMENTS,
     )
-    appliquer_layout_vue(api_url, headers, doc_id, v_par, {
-        "children": [{"type": "vsplit", "children": [{"size": 45, "leaf": s_par}, {"size": 55, "leaf": s_types}]}],
-        "collapsed": [],
-    })
-    resultats[VUE_PARAMETRES] = {"view_id": v_par, "section_ids": [s_par, s_types]}
+    if t_params_syn:
+        ordre_col_ref = cols_ref.get(("Parametres_Synthese", "Ordre"))
+        sort_spec = json.dumps([ordre_col_ref]) if ordre_col_ref else "[]"
+        s_ps = assurer_section(
+            api_url, headers, doc_id, v_par, t_params_syn, "record",
+            "📊 Compteurs affichés dans la synthèse",
+            description=DESC_SECTION_PARAMETRES_SYNTHESE,
+            sort_col_refs=sort_spec,
+        )
+        _synchroniser_champs_parametres_synthese(api_url, headers, doc_id, s_ps, cols_ref)
+        appliquer_layout_vue(api_url, headers, doc_id, v_par, {
+            "children": [{
+                "type": "vsplit",
+                "children": [
+                    {"size": 30, "leaf": s_par},
+                    {"size": 35, "leaf": s_types},
+                    {"size": 35, "leaf": s_ps},
+                ],
+            }],
+            "collapsed": [],
+        })
+        resultats[VUE_PARAMETRES] = {"view_id": v_par, "section_ids": [s_par, s_types, s_ps]}
+    else:
+        appliquer_layout_vue(api_url, headers, doc_id, v_par, {
+            "children": [{"type": "vsplit", "children": [{"size": 45, "leaf": s_par}, {"size": 55, "leaf": s_types}]}],
+            "collapsed": [],
+        })
+        resultats[VUE_PARAMETRES] = {"view_id": v_par, "section_ids": [s_par, s_types]}
 
     # Pages 15 à 17 : Référentiels natifs (Légende des codes, Jours fériés, Vacances scolaires)
     for nom_vue, pos, table_ref in (

@@ -12,6 +12,7 @@ from widgets.formule_planning_html import (
     FORMULE_PLANNING_HTML,
 )
 from widgets.formule_synthese_html import FORMULE_SYNTHESE_HTML
+from widgets.ma_synthese_html import generer_widget_ma_synthese
 from widgets.formulaire_html import (
     CUSTOM_WIDGET_BUILDER_URL,
     construire_options_custom_widget,
@@ -26,6 +27,7 @@ __all__ = [
     "FORMULE_PLANNING_HTML_LOT2",
     "FORMULE_PLANNING_HTML",
     "FORMULE_SYNTHESE_HTML",
+    "generer_widget_ma_synthese",
     "CUSTOM_WIDGET_BUILDER_URL",
     "construire_options_custom_widget",
     "generer_widget_formulaire_demande",

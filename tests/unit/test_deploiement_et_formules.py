@@ -285,7 +285,7 @@ class _MockGristServer:
     def __init__(self, doc_id="DOC_TEST_VIERGE"):
         self.doc_id = doc_id
         self.timeouts = []
-        self.tables = {"Table1": {"id": 1, "cols": {"A": 1}, "records": []}}
+        self.tables = {"Table1": {"id": 1, "cols": {"A": 1}, "col_fields": {"A": {}}, "records": []}}
         self.next_table_id = 2
         self.next_col_id = 10
         self.next_rec_id = 100
@@ -293,11 +293,14 @@ class _MockGristServer:
             "_grist_Views": [{"id": 1, "fields": {"name": "Table1", "type": "record", "layoutSpec": ""}}],
             "_grist_Pages": [{"id": 1, "fields": {"viewRef": 1, "pagePos": 1, "indentation": 0}}],
             "_grist_Views_section": [],
+            "_grist_Views_section_field": [],
             "_grist_ACLResources": [{"id": 1, "fields": {"tableId": "*", "colIds": "*"}}],
             "_grist_ACLRules": [{"id": 1, "fields": {"resource": 1, "rulePos": 0.1, "userAttributes": ""}}],
         }
         self.next_default_page_pos = 2
         self.actions_log = []
+        self.apply_calls = []
+        self.col_patch_calls = []
 
     def _resp(self, payload, status=200):
         m = MagicMock()
@@ -323,7 +326,11 @@ class _MockGristServer:
         m_cols = re.search(r"/tables/([^/]+)/columns$", url)
         if m_cols:
             tname = m_cols.group(1)
-            cols = [{"id": cid, "fields": {"colRef": cref}} for cid, cref in self.tables[tname]["cols"].items()]
+            col_fields = self.tables[tname].setdefault("col_fields", {})
+            cols = [
+                {"id": cid, "fields": {"colRef": cref, **col_fields.get(cid, {})}}
+                for cid, cref in self.tables[tname]["cols"].items()
+            ]
             return self._resp({"columns": cols})
         m_recs = re.search(r"/tables/([^/]+)/records$", url)
         if m_recs:
@@ -344,10 +351,12 @@ class _MockGristServer:
                 tid = self.next_table_id
                 self.next_table_id += 1
                 cols = {}
+                col_fields = {}
                 for c in spec.get("columns", []):
                     cols[c["id"]] = self.next_col_id
+                    col_fields[c["id"]] = dict(c.get("fields", {}))
                     self.next_col_id += 1
-                self.tables[spec["id"]] = {"id": tid, "cols": cols, "records": []}
+                self.tables[spec["id"]] = {"id": tid, "cols": cols, "col_fields": col_fields, "records": []}
                 # Comme Grist réel, la création d'une table crée une vue et une page par défaut
                 vid = self.next_rec_id
                 self.next_rec_id += 1
@@ -360,12 +369,14 @@ class _MockGristServer:
             return self._resp({"tables": [{"id": s["id"]} for s in json.get("tables", [])]})
 
         if url.endswith("/apply"):
+            self.apply_calls.append(list(json))
             for act in json:
                 self.actions_log.append(act)
                 if act[0] == "RemoveTable":
                     self.tables.pop(act[1], None)
                 elif act[0] == "AddColumn":
                     self.tables[act[1]]["cols"][act[2]] = self.next_col_id
+                    self.tables[act[1]].setdefault("col_fields", {})[act[2]] = dict(act[3] if len(act) > 3 else {})
                     self.next_col_id += 1
             return self._resp({"retValues": [None for _ in json]})
 
@@ -396,6 +407,14 @@ class _MockGristServer:
 
     def patch(self, url, headers=None, json=None, timeout=None, **kwargs):
         self.timeouts.append(timeout)
+        m_cols = re.search(r"/tables/([^/]+)/columns$", url)
+        if m_cols:
+            tname = m_cols.group(1)
+            col_fields = self.tables[tname].setdefault("col_fields", {})
+            self.col_patch_calls.append((tname, json.get("columns", [])))
+            for c in json.get("columns", []):
+                col_fields.setdefault(c["id"], {}).update(c.get("fields", {}))
+            return self._resp(None)
         m_recs = re.search(r"/tables/([^/]+)/records$", url)
         if m_recs:
             tname = m_recs.group(1)
@@ -420,20 +439,23 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     res1 = dp.deployer_planning(doc_id="DOC_TEST_VIERGE", annee=2027, skip_acl=False)
     assert res1["doc_id"] == "DOC_TEST_VIERGE"
     assert "Table1" not in server.tables
+    assert len(cpp.TABLES_METIER) == 13
     assert set(cpp.TABLES_METIER).issubset(set(server.tables.keys()))
     assert len(server.tables["Planning"]["records"]) == 365
     assert len(server.tables["Jours_Feries"]["records"]) == 11
     assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
-    assert len(server.meta["_grist_Pages"]) == 17
+    assert len(server.tables["Parametres_Synthese"]["records"]) == 17
+    assert len(server.meta["_grist_Pages"]) == 18
     assert os.path.isfile(res1["acl"]["sauvegarde"])
 
-    # Vérification stricte du menu latéral : aucune page de table brute, ordre et indentation exacts des 17 pages
+    # Vérification stricte du menu latéral : aucune page de table brute, ordre et indentation exacts des 18 pages
     expected_menu = [
         (cva.VUE_SITUATION, 0),
         (cva.VUE_PLANNING, 0),
         (cva.VUE_MON_ESPACE, 0),
         (cva.VUE_DECLARER, 1),
         (cva.VUE_RYTHME, 1),
+        (cva.VUE_MA_SYNTHESE, 1),
         (cva.VUE_AIDE, 0),
         (cvg.VUE_ESPACE_GESTIONNAIRES, 0),
         (cvg.VUE_ARBITRAGE, 1),
@@ -495,15 +517,57 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     nb_pages_1 = len(server.meta["_grist_Pages"])
     nb_sections_1 = len(server.meta["_grist_Views_section"])
     nb_params_1 = len(server.tables["Parametres"]["records"])
+    nb_params_syn_1 = len(server.tables["Parametres_Synthese"]["records"])
     nb_agents_1 = len(server.tables["Agents"]["records"])
 
-    # Exécution 2 sur le même document : strictement idempotente (aucun doublon)
+    # Vérification de la section Parametres_Synthese dans ⚙️ Paramètres (triée par Ordre, Ordre masquée)
+    tref_ps = server.tables["Parametres_Synthese"]["id"]
+    ordre_cref_ps = server.tables["Parametres_Synthese"]["cols"]["Ordre"]
+    sec_ps = next(s for s in server.meta["_grist_Views_section"] if s["fields"].get("tableRef") == tref_ps)
+    assert sec_ps["fields"]["title"] == "📊 Compteurs affichés dans la synthèse"
+    assert sec_ps["fields"]["sortColRefs"] == json.dumps([ordre_cref_ps])
+    ps_field_colrefs = {
+        f["fields"]["colRef"]
+        for f in server.meta["_grist_Views_section_field"]
+        if f["fields"]["parentId"] == sec_ps["id"]
+    }
+    assert ordre_cref_ps not in ps_field_colrefs
+    assert len(ps_field_colrefs) == 4
+
+    # Vérification ACL sur Parametres_Synthese (+R+U+C+D gestionnaires, +R-U-C-D agents actifs, -R-U-C-D défaut)
+    res_ps_id = next(
+        r["id"] for r in server.meta["_grist_ACLResources"]
+        if r["fields"].get("tableId") == "Parametres_Synthese" and r["fields"].get("colIds") == "*"
+    )
+    regles_ps = [r["fields"] for r in server.meta["_grist_ACLRules"] if r["fields"].get("resource") == res_ps_id]
+    assert [(rg["permissionsText"], rg["aclFormula"]) for rg in regles_ps] == [
+        ("+R+U+C+D", cdp.EST_GESTIONNAIRE),
+        ("+R-U-C-D", cdp.EST_AGENT_ACTIF),
+        ("-R-U-C-D", ""),
+    ]
+
+    # Zéro /apply pour les formules HTML des vues (migrées vers PATCH /columns)
+    for act in server.actions_log:
+        if act[0] == "ModifyColumn":
+            assert act[1] not in ("Planning_HTML", "Acces_Gestionnaires")
+            assert not (act[1] == "Agents" and act[2] == "Semainier_HTML")
+    assert {t for t, _ in server.col_patch_calls} == {"Planning_HTML", "Agents", "Acces_Gestionnaires"}
+
+    # Simuler un décochage utilisateur sur Parametres_Synthese avant la 2e passe
+    rec_btsa = next(r for r in server.tables["Parametres_Synthese"]["records"] if r["fields"].get("Code") == "BTSA")
+    rec_btsa["fields"]["Afficher_Synthese"] = False
+    nb_patch_cols_avant = len(server.col_patch_calls)
+
+    # Exécution 2 sur le même document : strictement idempotente (aucun doublon, case décochée préservée)
     dp.deployer_planning(doc_id="DOC_TEST_VIERGE", annee=2027, skip_acl=False)
     assert len(server.meta["_grist_Views"]) == nb_vues_1
     assert len(server.meta["_grist_Pages"]) == nb_pages_1
     assert len(server.meta["_grist_Views_section"]) == nb_sections_1
     assert len(server.tables["Parametres"]["records"]) == nb_params_1
+    assert len(server.tables["Parametres_Synthese"]["records"]) == nb_params_syn_1
     assert len(server.tables["Agents"]["records"]) == nb_agents_1
+    assert rec_btsa["fields"]["Afficher_Synthese"] is False
+    assert len(server.col_patch_calls) == nb_patch_cols_avant
     actual_menu_2 = [
         (view_name_by_id[p["fields"]["viewRef"]], p["fields"]["indentation"])
         for p in sorted(server.meta["_grist_Pages"], key=lambda x: x["fields"]["pagePos"])

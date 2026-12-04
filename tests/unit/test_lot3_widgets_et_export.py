@@ -47,21 +47,20 @@ def test_branchement_effectif_vrais_widgets_sur_deployer_planning(monkeypatch, t
 
     dp.deployer_planning(doc_id="DOC_LOT3", annee=2027, skip_acl=False)
 
-    # Vérifier que les formules déployées sur Planning_HTML et Acces_Gestionnaires sont les vraies formules
-    apply_by_col = {(a[1], a[2]): a[3].get("formula", "") for a in server.actions_log if a[0] == "ModifyColumn" and isinstance(a[3], dict)}
-    assert apply_by_col[("Planning_HTML", "Html")] == FORMULE_PLANNING_COLLECTIF
-    assert apply_by_col[("Planning_HTML", "Situation_du_jour_HTML_unifie_")] == FORMULE_SITUATION_JOUR_HTML
-    assert apply_by_col[("Planning_HTML", "Aide_et_legende_HTML_")] == FORMULE_AIDE_LEGENDE_HTML
-    assert apply_by_col[("Agents", "Semainier_HTML")] == FORMULE_SEMAINIER_HTML
-    assert apply_by_col[("Acces_Gestionnaires", "Synthese_Html")] == FORMULE_SYNTHESE_HTML
-    assert apply_by_col[("Acces_Gestionnaires", "Accueil_Gestionnaires_HTML")] == FORMULE_ACCUEIL_GESTIONNAIRES_HTML
+    # Vérifier que les formules déployées sur Planning_HTML, Agents et Acces_Gestionnaires sont les vraies formules
+    assert server.tables["Planning_HTML"]["col_fields"]["Html"]["formula"] == FORMULE_PLANNING_COLLECTIF
+    assert server.tables["Planning_HTML"]["col_fields"]["Situation_du_jour_HTML_unifie_"]["formula"] == FORMULE_SITUATION_JOUR_HTML
+    assert server.tables["Planning_HTML"]["col_fields"]["Aide_et_legende_HTML_"]["formula"] == FORMULE_AIDE_LEGENDE_HTML
+    assert server.tables["Agents"]["col_fields"]["Semainier_HTML"]["formula"] == FORMULE_SEMAINIER_HTML
+    assert server.tables["Acces_Gestionnaires"]["col_fields"]["Synthese_Html"]["formula"] == FORMULE_SYNTHESE_HTML
+    assert server.tables["Acces_Gestionnaires"]["col_fields"]["Accueil_Gestionnaires_HTML"]["formula"] == FORMULE_ACCUEIL_GESTIONNAIRES_HTML
 
     # Vérifier que les sections custom-widget-builder embarquent les vrais couples _html/_js
     custom_secs = [
         s for s in server.meta["_grist_Views_section"]
         if s["fields"].get("parentKey") == "custom" and "custom-widget-builder" in str(s["fields"].get("options", ""))
     ]
-    assert len(custom_secs) == 9
+    assert len(custom_secs) == 10
     for sec in custom_secs:
         opts = json.loads(json.loads(sec["fields"]["options"])["customView"])
         assert "_html" in opts["widgetOptions"]

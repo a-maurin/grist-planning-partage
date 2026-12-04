@@ -5,9 +5,9 @@
 Orchestrateur clé en main pour déployer ou mettre à jour le planning partagé Grist.
 
 Enchaîne de manière idempotente :
-1. Création / initialisation du document, des 12 tables et des référentiels (creer_planning_partage) ;
+1. Création / initialisation du document, des 13 tables et des référentiels (creer_planning_partage) ;
 2. Configuration des colonnes calculées, formules multi-sites et triggers (configurer_colonnes) ;
-3. Déploiement des 6 pages de l'espace agents (configurer_vues_agents) ;
+3. Déploiement des 7 pages de l'espace agents (configurer_vues_agents) ;
 4. Déploiement des 11 pages de l'espace gestionnaires (configurer_vues_gestionnaires) ;
 5. Sauvegarde et application des règles ACL dynamiques (configurer_droits_planning).
 """
