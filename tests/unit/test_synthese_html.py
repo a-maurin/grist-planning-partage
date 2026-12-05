@@ -115,14 +115,14 @@ def test_synthese_annuelle_multi_sites_et_filtrage_parametres_synthese():
         ),
     ]
     syn = [
-        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, RT=2, JTEL=10, BTSA=1),
-        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, RT=1, JTEL=0, BTSA=2),
+        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, RT=2, JTEL=10, FORM=1),
+        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, RT=1, JTEL=0, FORM=2),
     ]
     params = [
         SimpleNamespace(Code="CA", Afficher_Synthese=True),
         SimpleNamespace(Code="RT", Afficher_Synthese=False),
         SimpleNamespace(Code="JTEL", Afficher_Synthese=True),
-        SimpleNamespace(Code="BTSA", Afficher_Synthese=False),
+        SimpleNamespace(Code="FORM", Afficher_Synthese=False),
     ]
     html = _eval_synthese(agents, syn, parametres_synthese=params)
     assert 'data-filter="Site Nord"' in html
@@ -130,4 +130,17 @@ def test_synthese_annuelle_multi_sites_et_filtrage_parametres_synthese():
     assert 'title="Congé Annuel"' in html
     assert 'title="Télétravail"' in html
     assert 'title="Congé RTT"' not in html
-    assert 'title="Activité spécifique BTSA"' not in html
+    assert 'title="Formation reçue"' not in html
+    assert "BTSA" not in html
+
+
+def test_synthese_template_base64_neutre_et_sans_btsa():
+    import base64
+    import re
+
+    m = re.search(r"base64\.b64decode\('([^']+)'\)", FORMULE_SYNTHESE_HTML)
+    assert m is not None
+    tpl = base64.b64decode(m.group(1)).decode("utf-8")
+    assert "btsa" not in tpl.lower()
+    for terme_interne in ("SD21", "Dijon", "Montbard", "2027", "Synthese_2027", "Planning_2027"):
+        assert terme_interne not in tpl

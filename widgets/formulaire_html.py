@@ -62,7 +62,6 @@ DEFAULT_TYPES_EVENEMENTS = [
     {"id": 12, "Nom": "Connaissance"},
     {"id": 13, "Nom": "Réunion"},
     {"id": 14, "Nom": "Avis technique"},
-    {"id": 15, "Nom": "BTSA"},
     {"id": 16, "Nom": "ST"},
     {"id": 17, "Nom": "DT"},
     {"id": 18, "Nom": "ASEN"},
@@ -87,7 +86,6 @@ ORDRE_REUNIONS_FORMATIONS = {
     "SEMINAIRE": 3,
     "FORMATION": 4,
     "FORM": 4,
-    "BTSA": 5,
 }
 
 ACTIVITE_FAMILLES_ORDRE = (
@@ -110,7 +108,6 @@ DEMANDE_TILE_COLORS = {
     "TP": {"bg": "#f1f5f9", "fg": "#334155", "bd": "#cbd5e1"},
     "FORM": {"bg": "#e8eaf6", "fg": "#283593", "bd": "#c5cae9"},
     "FORMATION": {"bg": "#e8eaf6", "fg": "#283593", "bd": "#c5cae9"},
-    "BTSA": {"bg": "#e8eaf6", "fg": "#283593", "bd": "#c5cae9"},
     "ST": {"bg": "#d3f9d8", "fg": "#2b8a3e", "bd": "#8ce99a"},
     "DT": {"bg": "#d3f9d8", "fg": "#2b8a3e", "bd": "#8ce99a"},
     "JFT": {"bg": "#d3f9d8", "fg": "#2b8a3e", "bd": "#8ce99a"},
@@ -147,7 +144,7 @@ def _classer_activite_famille(nom):
     if key in ("ST", "DT", "JFT", "ASEN", "ASIE"):
         return "Astreintes et week-ends"
     if (
-        key in ("FORM", "FORMATION", "BTSA", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE")
+        key in ("FORM", "FORMATION", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE")
         or "REUNION" in key
         or "FORMATION" in key
         or "SEMINAIRE" in key
@@ -2439,7 +2436,7 @@ __COMMON_JS_HELPERS__
       return "Astreintes et week-ends";
     }
     if (
-      ["FORM", "FORMATION", "BTSA", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE"].includes(k)
+      ["FORM", "FORMATION", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE"].includes(k)
       || k.includes("REUNION")
       || k.includes("FORMATION")
       || k.includes("SEMINAIRE")
@@ -2539,7 +2536,6 @@ __COMMON_JS_HELPERS__
           "SEMINAIRE": 3,
           "FORMATION": 4,
           "FORM": 4,
-          "BTSA": 5,
         };
         items.sort((a, b) => {
           const ka = stripAccentsUpper(a.nom);

@@ -90,7 +90,7 @@ window.grist = {
           ASA: [1], AM: [1.5],
           ST: [0], DT: [0], JFT: [0],
           ASEN: [0], ASIE: [0],
-          JTEL: [2], FORM: [1], BTSA: [0.5]
+          JTEL: [2], FORM: [1]
         });
       }
       if (name === "Planning") {
@@ -110,7 +110,7 @@ window.grist = {
             Date.UTC(2028, 4, 3) / 1000,
           ],
           ADU_Matin: ["CA", "CA", "1/2 CA N-1", "RT", "JOP", "TP", "ASA", "AM", "1/2 AM", "JTEL", "FORM"],
-          ADU_ApresMidi: ["CA", "CA", "", "RT", "JOP", "TP", "ASA", "AM", "JTEL", "JTEL", "1/2 BTSA"]
+          ADU_ApresMidi: ["CA", "CA", "", "RT", "JOP", "TP", "ASA", "AM", "JTEL", "JTEL", ""]
         });
       }
       if (name === "Demandes_Periodes") {
@@ -127,7 +127,7 @@ window.grist = {
       if (name === "Parametres_Synthese") {
         return Promise.resolve({
           id: [1, 2],
-          Code: ["BTSA", "CA"],
+          Code: ["FRAC", "CA"],
           Afficher_Synthese: [false, true]
         });
       }
@@ -206,7 +206,7 @@ window.grist = {
           CA: [0], CA_N_1: [0], FRAC: [0], Total_Conges: [0],
           RT: [0], JOP: [0], RC: [0], TP: [0], ASA: [0], AM: [0],
           ST: [0], DT: [0], JFT: [0], ASEN: [0], ASIE: [0],
-          JTEL: [0], FORM: [0], BTSA: [0]
+          JTEL: [0], FORM: [0]
         });
       }
       if (name === "Demandes_Periodes") {

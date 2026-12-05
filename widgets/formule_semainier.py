@@ -191,7 +191,6 @@ COLOR_MAP = {
     "RT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
     "1/2 RT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
     "FRAC": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
-    "BTSA": "background: #e8eaf6; color: #283593; border-color: #c5cae9;",
     "FORM": "background: #e8eaf6; color: #283593; border-color: #c5cae9;",
     "FORMATION": "background: #e8eaf6; color: #283593; border-color: #c5cae9;",
     "ASA": "background: #fce4ec; color: #ad1457; border-color: #f8bbd0;",

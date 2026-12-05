@@ -1482,7 +1482,7 @@ __COMMON_JS_HELPERS__
       return "Astreintes et week-ends";
     }
     if (
-      ["FORM", "FORMATION", "BTSA", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE"].includes(k)
+      ["FORM", "FORMATION", "RCM", "SEMINAIRE", "REUNION", "REUNION DE SERVICE"].includes(k)
       || k.includes("REUNION")
       || k.includes("FORMATION")
       || k.includes("SEMINAIRE")

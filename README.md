@@ -13,7 +13,7 @@ L'outil s'adapte à tout service grâce à une configuration centralisée : ann�
 Le classeur Grist repose sur treize tables créées automatiquement par script, avec deux tables principales intemporelles (`Planning` et `Synthese`) pour éviter tout millésime figé dans le schéma :
 
 - `Planning` : calendrier annuel quotidien avec calcul réactif `Etat_Agents` (JSON), effectifs présents globaux, `Effectifs_Par_Site` (JSON multi-sites), alertes de seuils et opérations collectives du jour ;
-- `Synthese` : compteurs annuels par agent et par code (`CA`, `CA n-1`, `FRAC`, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, `ST`, `DT`, `JFT`, `ASEN`, `ASIE`, `JTEL`, `FORM`, `BTSA`) calculés directement depuis `Planning.Etat_Agents` ;
+- `Synthese` : compteurs annuels par agent et par code (`CA`, `CA n-1`, `FRAC`, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, `ST`, `DT`, `JFT`, `ASEN`, `ASIE`, `JTEL`, `FORM`) calculés directement depuis `Planning.Etat_Agents` ;
 - `Agents` : annuaire des agents, implantations, droits gestionnaire, quotités, cycles JOP et grilles de temps partiel récurrent ;
 - `Demandes_Periodes` : déclarations de congés, télétravails et activités (y compris la pose et la suppression en lot des `JTEL`) avec détection des chevauchements, audit automatique et demandes d'annulation ;
 - `Parametres_Synthese` : activation ou masquage des compteurs affichés dans « 📊 Ma synthèse » et « 📈 Synthèse annuelle » ;

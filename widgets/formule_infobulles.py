@@ -133,7 +133,6 @@ COLOR_MAP = {
     "1/2 RT": "bc-ca",
     "FRAC": "bc-ca",
     "1/2 FRAC": "bc-ca",
-    "BTSA": "bc-bt",
     "FORM": "bc-fo",
     "FORMATION": "bc-fo",
     "ASA": "bc-aa",

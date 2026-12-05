@@ -72,9 +72,8 @@ PARAMETRES_SYNTHESE_DEFAULTS = [
     ("JFT", "Jour férié travaillé", "Sujétions week-end et fériés", 12),
     ("ASEN", "Astreinte encadrant", "Astreintes", 13),
     ("ASIE", "Astreinte technique", "Astreintes", 14),
-    ("JTEL", "Télétravail", "Télétravail, formation et BTSA", 15),
-    ("FORM", "Formation reçue", "Télétravail, formation et BTSA", 16),
-    ("BTSA", "Activité BTSA", "Télétravail, formation et BTSA", 17),
+    ("JTEL", "Télétravail", "Télétravail et formation", 15),
+    ("FORM", "Formation reçue", "Télétravail et formation", 16),
 ]
 
 REFERENTIEL_CODES_INITIAUX = [
@@ -96,7 +95,6 @@ REFERENTIEL_CODES_INITIAUX = [
     ("1/2 RC", "Demi-journée de repos compensateur", "Absence", "#FFA726", "Demi-journée de repos compensateur"),
     ("JTEL", "Télétravail", "Présence", "#00BCD4", "Journée complète de télétravail"),
     ("1/2 JTEL", "Demi-journée de télétravail", "Présence", "#00BCD4", "Demi-journée de télétravail"),
-    ("BTSA", "Appui technique", "Présence", "#3F51B5", "Appui ou mission spécifique"),
     ("RS", "Réunion de service", "Présence", "#78909C", "Réunion de service"),
     ("JOP", "Jour d'option", "Absence", "#FF9800", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
     ("1/2 JOP", "Demi-journée d'option", "Absence", "#FF9800", "Demi-journée d'option"),
@@ -408,7 +406,6 @@ def _definitions_tables_initiales():
                 {"id": "ASIE", "fields": {"label": "ASIE", "type": "Numeric"}},
                 {"id": "JTEL", "fields": {"label": "JTEL", "type": "Numeric"}},
                 {"id": "FORM", "fields": {"label": "FORM", "type": "Numeric"}},
-                {"id": "BTSA", "fields": {"label": "BTSA", "type": "Numeric"}},
                 {"id": "Brigade", "fields": {"label": "Implantation", "type": "Text"}},
                 {"id": "Quotite", "fields": {"label": "Quotité", "type": "Text"}},
                 {"id": "Option_TT", "fields": {"label": "Rythme", "type": "Text"}},

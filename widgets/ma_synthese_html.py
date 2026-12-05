@@ -502,7 +502,6 @@ async function loadAgentContext(fallbackAgents) {
     "FRAC": "FRAC", "1/2 FRAC": "FRAC",
     "RT": "RT", "1/2 RT": "RT",
     "JOP": "JOP", "1/2 JOP": "JOP",
-    "BTSA": "BTSA", "1/2 BTSA": "BTSA",
     "FORM": "FORM", "1/2 FORM": "FORM",
     "FORMATION": "FORM", "1/2 FORMATION": "FORM",
     "ASA": "ASA", "1/2 ASA": "ASA",
@@ -527,7 +526,6 @@ async function loadAgentContext(fallbackAgents) {
     { key: "ASIE", label: "ASIE", hl: "hl-ast" },
     { key: "JTEL", label: "JTEL", hl: "hl-tel" },
     { key: "FORM", label: "FORM", hl: "hl-tel" },
-    { key: "BTSA", label: "BTSA", hl: "hl-tel" },
   ];
 
   const MOIS_NOMS = [
@@ -742,7 +740,6 @@ async function loadAgentContext(fallbackAgents) {
       ASIE: num("ASIE"),
       JTEL: num("JTEL"),
       FORM: num("FORM"),
-      BTSA: num("BTSA"),
     };
   }
 
@@ -837,11 +834,10 @@ async function loadAgentContext(fallbackAgents) {
       },
       {
         cls: "card-tel",
-        title: "Télétravail, formation et BTSA",
+        title: "Télétravail et formation",
         items: [
           { key: "JTEL", label: "Télétravail (JTEL)", val: vals.JTEL },
           { key: "FORM", label: "Formation (FORM)", val: vals.FORM },
-          { key: "BTSA", label: "Activité BTSA", val: vals.BTSA },
         ],
       },
     ];

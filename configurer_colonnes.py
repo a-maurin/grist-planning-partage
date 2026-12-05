@@ -366,7 +366,7 @@ return " | ".join(alertes)"""
 
 FORMULE_HELPER_COMPTEURS = f"""import json
 code = $Code_Agent
-counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "BTSA", "FORM", "ASA", "AM", "TP")}}
+counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "FORM", "ASA", "AM", "TP")}}
 if not code:
     return json.dumps(counts)
 
@@ -383,7 +383,6 @@ exact_map = {{
     "FRAC": "FRAC", "1/2 FRAC": "FRAC",
     "RT": "RT", "1/2 RT": "RT",
     "JOP": "JOP", "1/2 JOP": "JOP",
-    "BTSA": "BTSA", "1/2 BTSA": "BTSA",
     "FORM": "FORM", "1/2 FORM": "FORM",
     "FORMATION": "FORM", "1/2 FORMATION": "FORM",
     "ASA": "ASA", "1/2 ASA": "ASA",
@@ -547,7 +546,7 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": True,
         "formula": FORMULE_HELPER_COMPTEURS,
     })
-    for cle_compteur in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "BTSA", "FORM", "ASA", "AM", "TP"):
+    for cle_compteur in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "FORM", "ASA", "AM", "TP"):
         _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, cle_compteur, {
             "type": "Numeric",
             "isFormula": True,

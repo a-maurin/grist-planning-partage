@@ -6,7 +6,7 @@ Ce mémo résume les fonctions d'administration et d'arbitrage réservées à l'
 
 La page « 🛡️ Espace Gestionnaires » affiche une synthèse immédiate du mode de validation en cours, des demandes à instruire (congés, vœux `ST`/`DT`/`JFT`, annulations, rythmes et temps partiel), des chevauchements éventuels et des effectifs actifs par implantation.
 
-La page « 📈 Synthèse annuelle » présente le détail complet des compteurs de chaque agent actif (`CA`, `CA n-1`, `FRAC`, total congés, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, week-ends et fériés travaillés `ST`/`DT`/`JFT`, astreintes `ASEN`/`ASIE`, télétravail `JTEL`, formation `FORM` et appui technique `BTSA`), avec filtres par implantation, recherche tolérante aux accents, impression et tiroir latéral d'information.
+La page « 📈 Synthèse annuelle » présente le détail complet des compteurs de chaque agent actif (`CA`, `CA n-1`, `FRAC`, total congés, `RT`, `JOP`, `RC`, `TP`, `ASA`, `AM`, week-ends et fériés travaillés `ST`/`DT`/`JFT`, astreintes `ASEN`/`ASIE`, télétravail `JTEL` et formation `FORM`), avec filtres par implantation, recherche tolérante aux accents, impression et tiroir latéral d'information.
 
 ## 2. Arbitrer les congés, les week-ends/fériés travaillés, les annulations et les rythmes
 

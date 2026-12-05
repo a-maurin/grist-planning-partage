@@ -59,7 +59,7 @@ VALID_DAY_CODES = {
     "ASIE", "ASEN", "JTEL", "1/2 JTEL", "FORM",
     "CA", "1/2 CA", "RT", "1/2 RT", "JF",
     "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP",
-    "BTSA", "RS", "RCM"
+    "RS", "RCM"
 }
 
 # Nuancier flashy contrasté pour une vision d'ensemble immédiate
@@ -96,7 +96,6 @@ FLASHY_PALETTE = {
     "1/2 AM": "D32F2F",
     "TP": "64748B",       # Gris bleuté (temps partiel)
     "1/2 TP": "64748B",
-    "BTSA": "3F51B5",     # Bleu indigo (formation BTSA)
     "DEFAULT": "FFFFFF"
 }
 
@@ -104,7 +103,7 @@ PASTEL_PALETTE = FLASHY_PALETTE
 
 DARK_BACKGROUNDS = {
     "JF", "CA", "1/2 CA", "CA N-1", "CA n-1", "FRAC", "RT", "1/2 RT",
-    "ST", "DT", "JFT", "BTSA", "RS", "RCM",
+    "ST", "DT", "JFT", "RS", "RCM",
     "FORM", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"
 }
 
@@ -160,7 +159,7 @@ def extract_valid_code(raw_text, date=None, is_ferie=False):
         return "RCM"
 
     pattern = re.compile(
-        r'(^|\b|\s)(1/2\s*RH|1/2\s*JOP|1/2\s*RC|1/2\s*CA|1/2\s*RT|1/2\s*JTEL|1/2\s*RR|1/2\s*ASA|1/2\s*AM|1/2\s*TP|ST|DT|JFT|RC|RECUP|RH|JOP|RR|FRAC|ASIE|ASEN|JTEL|FORM|ASA|AM|TP|CA|RT|JF|BTSA|RS|RCM)(\b|\s|$)',
+        r'(^|\b|\s)(1/2\s*RH|1/2\s*JOP|1/2\s*RC|1/2\s*CA|1/2\s*RT|1/2\s*JTEL|1/2\s*RR|1/2\s*ASA|1/2\s*AM|1/2\s*TP|ST|DT|JFT|RC|RECUP|RH|JOP|RR|FRAC|ASIE|ASEN|JTEL|FORM|ASA|AM|TP|CA|RT|JF|RS|RCM)(\b|\s|$)',
         re.IGNORECASE
     )
     match = pattern.search(text_norm)
@@ -617,7 +616,7 @@ def calculate_totals(df, agents):
     return tot
 
 def create_synthesis(ws, df, agents, start_row):
-    types = ["ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "BTSA", "JF", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC", "JTEL", "1/2 JTEL", "CA", "1/2 CA", "FRAC", "RT", "1/2 RT", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"]
+    types = ["ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "JF", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC", "JTEL", "1/2 JTEL", "CA", "1/2 CA", "FRAC", "RT", "1/2 RT", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"]
     totals = calculate_totals(df, agents)
     ws.cell(row=start_row, column=1, value="Type de jour").font = BOLD_FONT
     ws.cell(row=start_row + 1, column=1, value="Libellé").font = BOLD_FONT

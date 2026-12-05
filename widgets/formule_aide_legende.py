@@ -26,7 +26,6 @@ PASTEL_PALETTE = {
     "TP": ("#f1f5f9", "#334155"),
     "JTEL": ("#c5f6fa", "#0c8599"),
     "FORM": ("#e8eaf6", "#283593"),
-    "BTSA": ("#e8eaf6", "#283593"),
     "RS": ("#e9ecef", "#495057"),
     "RCM": ("#e9ecef", "#495057"),
     "ST": ("#d3f9d8", "#2b8a3e"),
@@ -55,7 +54,7 @@ def _style_pastille(base_code, couleur_brute):
 
 codes_conges = ["CA", "CA N-1", "FRAC", "RT", "RH", "JOP", "RC", "JF"]
 codes_absences = ["ASA", "AM", "TP"]
-codes_activites = ["JTEL", "FORM", "BTSA", "RS", "RCM"]
+codes_activites = ["JTEL", "FORM", "RS", "RCM"]
 codes_astreintes = ["ST", "DT", "JFT", "ASIE", "ASEN"]
 
 ordre_par_famille = {
@@ -421,7 +420,6 @@ REFERENTIEL_HARMONISATION = {
     "1/2 RC": ("Demi-journée de repos compensateur", "Demi-journée de repos compensateur"),
     "JTEL": ("Télétravail", "Journée complète de télétravail"),
     "1/2 JTEL": ("Demi-journée de télétravail", "Demi-journée de télétravail"),
-    "BTSA": ("BTSA", "Activité spécifique BTSA"),
     "RS": ("Réunion de service", "Réunion de service"),
     "JOP": ("Jour d'option", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
     "1/2 JOP": ("Demi-journée d'option", "Demi-journée d'option"),
@@ -494,25 +492,31 @@ def configurer_page_aide_legende(api_url=None, headers=None):
         None,
     )
     target_col = existing_col or "Aide_Legende_HTML"
-    op = "ModifyColumn" if existing_col else "AddColumn"
-    r_app = requests.post(
-        f"{api_url}/docs/{DOC_ID}/apply",
-        headers=headers,
-        json=[[
-            op,
-            "Planning_HTML",
-            target_col,
-            {
-                "label": "Aide et légende (HTML)",
-                "type": "Text",
-                "isFormula": True,
-                "formula": FORMULE_AIDE_LEGENDE_HTML,
-            },
-        ]],
-    )
-    r_app.raise_for_status()
-    ret_vals = r_app.json().get("retValues") or []
-    actual_col_id = (ret_vals[0].get("colId") if ret_vals and isinstance(ret_vals[0], dict) else None) or target_col
+    col_fields = {
+        "label": "Aide et légende (HTML)",
+        "type": "Text",
+        "isFormula": True,
+        "formula": FORMULE_AIDE_LEGENDE_HTML,
+    }
+    if existing_col:
+        r_col = requests.patch(
+            f"{api_url}/docs/{DOC_ID}/tables/Planning_HTML/columns",
+            headers=headers,
+            json={"columns": [{"id": target_col, "fields": col_fields}]},
+        )
+    else:
+        r_col = requests.post(
+            f"{api_url}/docs/{DOC_ID}/tables/Planning_HTML/columns",
+            headers=headers,
+            json={"columns": [{"id": target_col, "fields": col_fields}]},
+        )
+    status_col = getattr(r_col, "status_code", 200)
+    if status_col >= 400:
+        print(f"[ERREUR GRIST] Aide et légende -> HTTP {status_col} ({getattr(r_col, 'url', '')}) : {(getattr(r_col, 'text', '') or '')[:500]}")
+    r_col.raise_for_status()
+    data_col = r_col.json() if (getattr(r_col, "text", "") or "").strip() else None
+    cols_res = (data_col.get("columns") if isinstance(data_col, dict) else None) or []
+    actual_col_id = (cols_res[0].get("id") if cols_res and isinstance(cols_res[0], dict) else None) or target_col
 
     r_tcols = requests.get(f"{api_url}/docs/{DOC_ID}/tables/_grist_Tables_column/records", headers=headers)
     r_tcols.raise_for_status()

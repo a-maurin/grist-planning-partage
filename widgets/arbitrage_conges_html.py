@@ -57,7 +57,6 @@ BADGE_COLORS = {
     "RT": {"bg": "#f3d9fa", "fg": "#862e9c"},
     "1/2 RT": {"bg": "#f3d9fa", "fg": "#862e9c"},
     "FRAC": {"bg": "#f3d9fa", "fg": "#862e9c"},
-    "BTSA": {"bg": "#e8eaf6", "fg": "#283593"},
     "FORM": {"bg": "#e8eaf6", "fg": "#283593"},
     "ASA": {"bg": "#fce4ec", "fg": "#ad1457"},
     "1/2 ASA": {"bg": "#fce4ec", "fg": "#ad1457"},

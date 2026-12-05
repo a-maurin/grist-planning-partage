@@ -332,6 +332,20 @@ class _MockGristServer:
                 for cid, cref in self.tables[tname]["cols"].items()
             ]
             return self._resp({"columns": cols})
+        m_cols_post = re.search(r"/tables/([^/]+)/columns$", url)
+        if m_cols_post:
+            tname = m_cols_post.group(1)
+            tbl = self.tables[tname]
+            col_fields = tbl.setdefault("col_fields", {})
+            created_cols = []
+            for c in json.get("columns", []):
+                cid = c["id"]
+                tbl["cols"].setdefault(cid, self.next_col_id)
+                self.next_col_id += 1
+                col_fields.setdefault(cid, {}).update(c.get("fields", {}))
+                created_cols.append({"id": cid})
+            return self._resp({"columns": created_cols})
+
         m_recs = re.search(r"/tables/([^/]+)/records$", url)
         if m_recs:
             tname = m_recs.group(1)
@@ -388,6 +402,20 @@ class _MockGristServer:
                 self.meta[tname] = [r for r in self.meta[tname] if r["id"] not in ids_set]
             return self._resp(None)
 
+        m_cols_post = re.search(r"/tables/([^/]+)/columns$", url)
+        if m_cols_post:
+            tname = m_cols_post.group(1)
+            tbl = self.tables[tname]
+            col_fields = tbl.setdefault("col_fields", {})
+            created_cols = []
+            for c in json.get("columns", []):
+                cid = c["id"]
+                tbl["cols"].setdefault(cid, self.next_col_id)
+                self.next_col_id += 1
+                col_fields.setdefault(cid, {}).update(c.get("fields", {}))
+                created_cols.append({"id": cid})
+            return self._resp({"columns": created_cols})
+
         m_recs = re.search(r"/tables/([^/]+)/records$", url)
         if m_recs:
             tname = m_recs.group(1)
@@ -415,6 +443,20 @@ class _MockGristServer:
             for c in json.get("columns", []):
                 col_fields.setdefault(c["id"], {}).update(c.get("fields", {}))
             return self._resp(None)
+        m_cols_post = re.search(r"/tables/([^/]+)/columns$", url)
+        if m_cols_post:
+            tname = m_cols_post.group(1)
+            tbl = self.tables[tname]
+            col_fields = tbl.setdefault("col_fields", {})
+            created_cols = []
+            for c in json.get("columns", []):
+                cid = c["id"]
+                tbl["cols"].setdefault(cid, self.next_col_id)
+                self.next_col_id += 1
+                col_fields.setdefault(cid, {}).update(c.get("fields", {}))
+                created_cols.append({"id": cid})
+            return self._resp({"columns": created_cols})
+
         m_recs = re.search(r"/tables/([^/]+)/records$", url)
         if m_recs:
             tname = m_recs.group(1)
@@ -444,7 +486,7 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert len(server.tables["Planning"]["records"]) == 365
     assert len(server.tables["Jours_Feries"]["records"]) == 11
     assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
-    assert len(server.tables["Parametres_Synthese"]["records"]) == 17
+    assert len(server.tables["Parametres_Synthese"]["records"]) == 16
     assert len(server.meta["_grist_Pages"]) == 18
     assert os.path.isfile(res1["acl"]["sauvegarde"])
 
@@ -554,8 +596,8 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert {t for t, _ in server.col_patch_calls} == {"Planning_HTML", "Agents", "Acces_Gestionnaires"}
 
     # Simuler un décochage utilisateur sur Parametres_Synthese avant la 2e passe
-    rec_btsa = next(r for r in server.tables["Parametres_Synthese"]["records"] if r["fields"].get("Code") == "BTSA")
-    rec_btsa["fields"]["Afficher_Synthese"] = False
+    rec_form = next(r for r in server.tables["Parametres_Synthese"]["records"] if r["fields"].get("Code") == "FORM")
+    rec_form["fields"]["Afficher_Synthese"] = False
     nb_patch_cols_avant = len(server.col_patch_calls)
 
     # Exécution 2 sur le même document : strictement idempotente (aucun doublon, case décochée préservée)
@@ -566,7 +608,7 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert len(server.tables["Parametres"]["records"]) == nb_params_1
     assert len(server.tables["Parametres_Synthese"]["records"]) == nb_params_syn_1
     assert len(server.tables["Agents"]["records"]) == nb_agents_1
-    assert rec_btsa["fields"]["Afficher_Synthese"] is False
+    assert rec_form["fields"]["Afficher_Synthese"] is False
     assert len(server.col_patch_calls) == nb_patch_cols_avant
     actual_menu_2 = [
         (view_name_by_id[p["fields"]["viewRef"]], p["fields"]["indentation"])
@@ -743,3 +785,34 @@ def test_formule_situation_du_jour_unifiee_sans_attribut_planning():
     assert "Alice DUPONT" in html
     assert "Paul MARTIN" in html
     assert "Tous les agents" not in html
+
+
+def test_configurer_page_aide_legende_patch_retourne_null(monkeypatch):
+    """Vérifie que configurer_page_aide_legende tolère un retour JSON null sur PATCH .../columns."""
+    from widgets import formule_aide_legende as fal
+
+    server = _MockGristServer("DOC_AIDE_NULL")
+    server.tables["Referentiel_Codes"] = {"id": 2, "cols": {}, "col_fields": {}, "records": []}
+    server.tables["Planning_HTML"] = {
+        "id": 10,
+        "cols": {"Aide_Legende_HTML": 101},
+        "col_fields": {"Aide_Legende_HTML": {"label": "Aide et légende (HTML)"}},
+        "records": [],
+    }
+
+    def _patch_null(url, headers=None, json=None, timeout=None, **kwargs):
+        if url.endswith("/tables/Planning_HTML/columns"):
+            server.col_patch_calls.append(("Planning_HTML", json.get("columns", [])))
+            resp = server._resp(None)
+            resp.text = "null"
+            return resp
+        return server.patch(url, headers=headers, json=json, timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(fal, "DOC_ID", "DOC_AIDE_NULL")
+    monkeypatch.setattr("requests.get", server.get)
+    monkeypatch.setattr("requests.post", server.post)
+    monkeypatch.setattr("requests.patch", _patch_null)
+
+    fal.configurer_page_aide_legende(api_url="https://mock.grist/api", headers={"Authorization": "Bearer test"})
+    assert any(t == "Planning_HTML" for t, _ in server.col_patch_calls)
+    assert any(v["fields"].get("name") == "❓ Aide et légende" for v in server.meta["_grist_Views"])
