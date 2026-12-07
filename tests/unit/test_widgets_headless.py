@@ -241,9 +241,58 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
     # Formulaire de déclaration
     test_form = """
     setTimeout(function() {
+      const dd = document.getElementById("dateDebut");
+      const df = document.getElementById("dateFin");
+      const mc = document.getElementById("motifConge");
+      const recWrap = document.getElementById("recurrenceWrap");
+      const recCb = document.getElementById("enableRecurrence");
+      const recPreview = document.getElementById("recurrencePreview");
+      const y = String(2026 + 1);
+      dd.value = y + "-04-05";
+      df.value = y + "-04-09";
+
+      mc.value = "CA";
+      mc.dispatchEvent(new Event("change"));
+      const recVisibleCa = !recWrap.classList.contains("hidden");
+
+      mc.value = "RT";
+      mc.dispatchEvent(new Event("change"));
+      const recVisibleRt = !recWrap.classList.contains("hidden");
+
+      mc.value = "ASA";
+      mc.dispatchEvent(new Event("change"));
+      const recVisibleAsa = !recWrap.classList.contains("hidden");
+      recCb.checked = true;
+      recCb.dispatchEvent(new Event("change"));
+      const recPreviewAsa = Boolean(recPreview && recPreview.textContent.includes("de ASA à créer"));
+      recCb.checked = false;
+      recCb.dispatchEvent(new Event("change"));
+
+      mc.value = "JTEL";
+      mc.dispatchEvent(new Event("change"));
+      const recVisibleJtel = !recWrap.classList.contains("hidden");
+
+      mc.value = "";
+      mc.dispatchEvent(new Event("change"));
+      const recHiddenEmpty = recWrap.classList.contains("hidden");
+
+      const tabAct = document.querySelector('.tab-btn[data-tab="activite"]');
+      if (tabAct) tabAct.click();
+      const recHiddenActivite = recWrap.classList.contains("hidden");
+
       var out = document.createElement("pre");
       out.id = "FORM_RESULT";
-      out.textContent = JSON.stringify({hasTabs: Boolean(document.querySelector(".tab-btn")), bodyLen: document.body.textContent.length});
+      out.textContent = JSON.stringify({
+        hasTabs: Boolean(document.querySelector(".tab-btn")),
+        bodyLen: document.body.textContent.length,
+        recVisibleCa,
+        recVisibleRt,
+        recVisibleAsa,
+        recPreviewAsa,
+        recVisibleJtel,
+        recHiddenEmpty,
+        recHiddenActivite
+      });
       document.body.appendChild(out);
     }, 400);
     """
@@ -256,6 +305,13 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
     raw_form = dom_form.split('id="FORM_RESULT">')[1].split("</pre>")[0]
     res_form = json.loads(raw_form)
     assert res_form["bodyLen"] > 100
+    assert res_form["recVisibleCa"] is True
+    assert res_form["recVisibleRt"] is True
+    assert res_form["recVisibleAsa"] is True
+    assert res_form["recPreviewAsa"] is True
+    assert res_form["recVisibleJtel"] is True
+    assert res_form["recHiddenEmpty"] is True
+    assert res_form["recHiddenActivite"] is True
 
 
 def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):

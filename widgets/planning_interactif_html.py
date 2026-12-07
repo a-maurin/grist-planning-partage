@@ -3379,7 +3379,7 @@ __COMMON_JS_HELPERS__
     let alertHtml = "";
     let alertBlocking = false;
 
-    if (currentTab === "conge" && (rawMotif === "JTEL" || rawMotif === "TP") && enableRecurrence.checked) {
+    if (currentTab === "conge" && Boolean(rawMotif) && rawMotif !== CFG.caseVideCode && enableRecurrence.checked) {
       const freq = recurrenceFreq ? recurrenceFreq.value : "weekly";
       const selectedDows = dowCheckboxes.filter(cb => cb.checked).map(cb => Number(cb.value));
       const plan = planRecurrenceDates({
@@ -3509,15 +3509,16 @@ __COMMON_JS_HELPERS__
       hintWeAuto.classList.add("hidden");
     }
 
+    const showRecurrence = currentTab === "conge"
+      && Boolean(motifCongeSelect.value)
+      && motifCongeSelect.value !== CFG.caseVideCode;
     if (hintMultiJopTp) {
       const showPreservHint = currentTab === "conge"
+        && !enableRecurrence.checked
         && debDay !== null && finDay !== null && finDay > debDay
         && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
       hintMultiJopTp.classList.toggle("hidden", !showPreservHint);
     }
-
-    const showRecurrence = currentTab === "conge"
-      && (motifCongeSelect.value === "JTEL" || motifCongeSelect.value === "TP");
     recurrenceBox.classList.toggle("hidden", !showRecurrence);
     if (!showRecurrence) {
       enableRecurrence.checked = false;
@@ -3567,7 +3568,8 @@ __COMMON_JS_HELPERS__
           const validEvDays = new Set(plan.eventConflicts.map(e => e.day));
           includedEventDays = new Set(Array.from(includedEventDays).filter(d => validEvDays.has(d)));
           const totalReady = plan.readyDates.length + includedEventDays.size;
-          recurrencePreview.textContent = totalReady + " date(s) à créer (fériés, JOP, TP et saisies existantes ignorés).";
+          const motifCode = motifCongeSelect.value.trim();
+          recurrencePreview.textContent = totalReady + " date(s) de " + motifCode + " à créer (fériés, JOP, TP et saisies existantes ignorés).";
           if (recurrenceEventsBox) {
             if (plan.eventConflicts.length > 0) {
               recurrenceEventsBox.classList.remove("hidden");
@@ -3637,7 +3639,8 @@ __COMMON_JS_HELPERS__
     let extraRows = "";
     if (data.recurrenceSummary) {
       const rs = data.recurrenceSummary;
-      extraRows += '<div class="recap-row"><span class="recap-k">Dates créées</span><span class="recap-v">' + escapeHtml(String(rs.createdCount) + " journée(s)") + "</span></div>";
+      const unitLbl = data.creneau === "Journée entière" ? " journée(s)" : " demi-journée(s)";
+      extraRows += '<div class="recap-row"><span class="recap-k">Dates créées</span><span class="recap-v">' + escapeHtml(String(rs.createdCount) + unitLbl) + "</span></div>";
       if (rs.skipped.feries.length) {
         extraRows += '<div class="recap-row"><span class="recap-k">Fériés ignorés</span><span class="recap-v">' + escapeHtml(rs.skipped.feries.join(", ")) + "</span></div>";
       }
@@ -4398,7 +4401,8 @@ __COMMON_JS_HELPERS__
     const finDay = fin ? toDayNum(fin.ts) : debDay;
     const normMotif = normalizeMotifCode(motifConge || activiteLibre);
     const isRecurrenceMode = currentTab === "conge"
-      && (motifConge === "JTEL" || motifConge === "TP")
+      && Boolean(motifConge)
+      && motifConge !== CFG.caseVideCode
       && enableRecurrence.checked;
 
     if (isRecurrenceMode) {
@@ -4419,7 +4423,13 @@ __COMMON_JS_HELPERS__
           { freq, includedEventDays: Array.from(includedEventDays) }
         );
         if (recRes.actions.length === 0) {
-          showError("Aucune date disponible sur cette période.");
+          const details = [];
+          if (recRes.skipped.feries.length) details.push(recRes.skipped.feries.length + " férié(s)");
+          if (recRes.skipped.jop.length) details.push(recRes.skipped.jop.length + " JOP");
+          if (recRes.skipped.tp && recRes.skipped.tp.length) details.push(recRes.skipped.tp.length + " TP");
+          if (recRes.skipped.existants.length) details.push(recRes.skipped.existants.length + " déjà saisi(s)");
+          if (recRes.skipped.evenements.length) details.push(recRes.skipped.evenements.length + " événement(s)");
+          showError("Aucune date disponible pour " + motifConge + " sur cette période" + (details.length ? " (" + details.join(", ") + ")" : "") + ".");
           return;
         }
         const freqLbl = RECURRENCE_FREQ_LABELS[freq] || "récurrence";

@@ -432,7 +432,7 @@ def generer_widget_mes_saisies(agents_choices=None):
         <button type="button" class="ms-pill" data-filter="refuse">Refusées</button>
       </div>
       <div class="ms-toolbar-tools">
-        <button type="button" class="ms-btn ms-btn-danger hidden" id="btnBulkDeleteJtel">Supprimer des JTEL en lot</button>
+        <button type="button" class="ms-btn ms-btn-danger hidden" id="btnBulkDeleteJtel">Supprimer en lot</button>
         <select class="ms-sort-select" id="msSortSelect" aria-label="Trier les saisies">
           <option value="date_desc">Tri : Date décroissante (déc. → janv.)</option>
           <option value="date_asc">Tri : Date croissante (janv. → déc.)</option>
@@ -510,8 +510,14 @@ def generer_widget_mes_saisies(agents_choices=None):
 
   <div id="bulkJtelModalBackdrop" class="ms-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bulkJtelModalTitle">
     <div class="ms-modal">
-      <h2 id="bulkJtelModalTitle">Supprimer des JTEL en lot</h2>
+      <h2 id="bulkJtelModalTitle">Supprimer des saisies en lot</h2>
       <div id="bulkJtelModalErr" class="ms-modal-err" role="alert"></div>
+      <div class="ms-field">
+        <label for="bulkDeleteMotif">Motif</label>
+        <select id="bulkDeleteMotif">
+          <option value="all">Tous les motifs (congés, absences, télétravail, TP)</option>
+        </select>
+      </div>
       <div class="ms-grid-2">
         <div class="ms-field">
           <label for="bulkJtelFromDate">À partir du</label>
@@ -532,7 +538,7 @@ def generer_widget_mes_saisies(agents_choices=None):
       <div id="bulkJtelPreview" style="margin:8px 0 12px;padding:8px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;max-height:160px;overflow-y:auto;"></div>
       <div class="ms-modal-foot">
         <button type="button" class="ms-btn" id="btnCancelBulkJtel">Annuler</button>
-        <button type="button" class="ms-btn ms-btn-danger" id="btnConfirmBulkJtel">Supprimer les JTEL</button>
+        <button type="button" class="ms-btn ms-btn-danger" id="btnConfirmBulkJtel">Supprimer en lot</button>
       </div>
     </div>
   </div>"""
@@ -950,14 +956,18 @@ def generer_widget_mes_saisies(agents_choices=None):
     showModalError(null);
   }
 
-  function getDeletableJtelRows(fromDay, dowFilter) {
+  const BULK_DELETABLE_MOTIFS = new Set(["CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "JTEL", "ASA", "AM", "TP"]);
+
+  function getDeletableJtelRows(fromDay, dowFilter, motifFilter) {
     const targetAgent = selectedAgentFilter && selectedAgentFilter !== "__ALL__"
       ? selectedAgentFilter
       : (!agentCtx.isManager ? agentCtx.connectedAgent : "");
+    const motifFilterNorm = motifFilter && motifFilter !== "all" ? normalizeMotifCode(motifFilter) : "";
     return allDemands.filter((r) => {
       if (targetAgent && r.Agent !== targetAgent) return false;
       const motifNorm = normalizeMotifCode(r.Motif || r.Motif_Conge || "");
-      if (motifNorm !== "JTEL") return false;
+      if (!BULK_DELETABLE_MOTIFS.has(motifNorm)) return false;
+      if (motifFilterNorm && motifNorm !== motifFilterNorm) return false;
       if (r.Statut_Validation === "Refusée") return false;
       if (!canAgentDeleteDemand(r, agentCtx)) return false;
       const d1 = toDayNum(r.Date_Debut);
@@ -971,36 +981,39 @@ def generer_widget_mes_saisies(agents_choices=None):
   function updateBulkJtelButton() {
     const btn = document.getElementById("btnBulkDeleteJtel");
     if (!btn) return;
-    const canShow = getDeletableJtelRows(null, "all").length > 0;
+    const canShow = getDeletableJtelRows(null, "all", "all").length > 0;
     btn.classList.toggle("hidden", !canShow);
   }
 
   function renderBulkJtelPreview() {
+    const motifSelect = document.getElementById("bulkDeleteMotif");
     const fromInput = document.getElementById("bulkJtelFromDate");
     const dowSelect = document.getElementById("bulkJtelDow");
     const previewEl = document.getElementById("bulkJtelPreview");
     const confirmBtn = document.getElementById("btnConfirmBulkJtel");
     if (!fromInput || !previewEl || !confirmBtn) return;
 
+    const motifVal = motifSelect ? motifSelect.value : "all";
     const fromDay = fromInput.value ? toDayNum(fromInput.value) : null;
     const dowVal = dowSelect ? dowSelect.value : "all";
-    const matches = getDeletableJtelRows(fromDay, dowVal);
+    const matches = getDeletableJtelRows(fromDay, dowVal, motifVal);
 
     if (matches.length === 0) {
-      previewEl.textContent = "Aucun JTEL supprimable trouvé à partir de cette date.";
+      previewEl.textContent = "Aucune saisie" + (motifVal !== "all" ? (" de " + motifVal) : "") + " supprimable trouvée à partir de cette date.";
       confirmBtn.disabled = true;
       return;
     }
     confirmBtn.disabled = false;
-    const datesPreview = matches.slice(0, 18).map(r => formatPeriode(r)).join(", ");
+    const datesPreview = matches.slice(0, 18).map(r => formatPeriode(r) + (motifVal === "all" ? " (" + getMotifLabel(r) + ")" : "")).join(", ");
     const more = matches.length > 18 ? " (et " + (matches.length - 18) + " autre(s))" : "";
     previewEl.innerHTML =
-      "<strong>" + matches.length + " JTEL</strong> seront supprimés définitivement : " +
+      "<strong>" + matches.length + " saisie(s)" + (motifVal !== "all" ? (" de " + escapeHtml(motifVal)) : "") + "</strong> seront supprimées définitivement : " +
       escapeHtml(datesPreview + more) + ".";
   }
 
   function openBulkJtelModal() {
     const backdrop = document.getElementById("bulkJtelModalBackdrop");
+    const motifSelect = document.getElementById("bulkDeleteMotif");
     const fromInput = document.getElementById("bulkJtelFromDate");
     const dowSelect = document.getElementById("bulkJtelDow");
     const errEl = document.getElementById("bulkJtelModalErr");
@@ -1009,10 +1022,18 @@ def generer_widget_mes_saisies(agents_choices=None):
       errEl.textContent = "";
       errEl.classList.remove("visible");
     }
-    const allJtel = getDeletableJtelRows(null, "all");
+    const allDeletable = getDeletableJtelRows(null, "all", "all");
+    if (motifSelect) {
+      const distinctMotifs = Array.from(
+        new Set(allDeletable.map(r => normalizeMotifCode(r.Motif || r.Motif_Conge || "")).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b, "fr"));
+      motifSelect.innerHTML = '<option value="all">Tous les motifs (congés, absences, télétravail, TP)</option>'
+        + distinctMotifs.map(m => '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + "</option>").join("");
+      motifSelect.value = "all";
+    }
     const todayDay = Math.floor(Date.now() / 86400000);
-    const firstJtelDay = allJtel.length > 0 ? toDayNum(allJtel[0].Date_Debut) : null;
-    const defaultDay = (firstJtelDay !== null && todayDay < firstJtelDay) ? firstJtelDay : todayDay;
+    const firstDay = allDeletable.length > 0 ? toDayNum(allDeletable[0].Date_Debut) : null;
+    const defaultDay = (firstDay !== null && todayDay < firstDay) ? firstDay : todayDay;
     fromInput.value = dayNumToIso(defaultDay);
     if (dowSelect) dowSelect.value = "all";
     renderBulkJtelPreview();
@@ -1189,6 +1210,7 @@ def generer_widget_mes_saisies(agents_choices=None):
   btnCancelEditEl.addEventListener("click", closeEditModal);
 
   const btnBulkDeleteJtelEl = document.getElementById("btnBulkDeleteJtel");
+  const bulkDeleteMotifEl = document.getElementById("bulkDeleteMotif");
   const bulkJtelFromDateEl = document.getElementById("bulkJtelFromDate");
   const bulkJtelDowEl = document.getElementById("bulkJtelDow");
   const btnCancelBulkJtelEl = document.getElementById("btnCancelBulkJtel");
@@ -1197,13 +1219,15 @@ def generer_widget_mes_saisies(agents_choices=None):
 
   if (btnBulkDeleteJtelEl) btnBulkDeleteJtelEl.addEventListener("click", openBulkJtelModal);
   if (btnCancelBulkJtelEl) btnCancelBulkJtelEl.addEventListener("click", closeBulkJtelModal);
+  if (bulkDeleteMotifEl) bulkDeleteMotifEl.addEventListener("change", renderBulkJtelPreview);
   if (bulkJtelFromDateEl) bulkJtelFromDateEl.addEventListener("change", renderBulkJtelPreview);
   if (bulkJtelDowEl) bulkJtelDowEl.addEventListener("change", renderBulkJtelPreview);
   if (btnConfirmBulkJtelEl) {
     btnConfirmBulkJtelEl.addEventListener("click", async () => {
+      const motifVal = bulkDeleteMotifEl ? bulkDeleteMotifEl.value : "all";
       const fromDay = bulkJtelFromDateEl && bulkJtelFromDateEl.value ? toDayNum(bulkJtelFromDateEl.value) : null;
       const dowVal = bulkJtelDowEl ? bulkJtelDowEl.value : "all";
-      const matches = getDeletableJtelRows(fromDay, dowVal);
+      const matches = getDeletableJtelRows(fromDay, dowVal, motifVal);
       if (matches.length === 0) return;
       btnConfirmBulkJtelEl.disabled = true;
       try {
@@ -1211,7 +1235,8 @@ def generer_widget_mes_saisies(agents_choices=None):
         await grist.docApi.applyUserActions([["BulkRemoveRecord", "Demandes_Periodes", ids]]);
         closeBulkJtelModal();
         await reloadDemands();
-        showBanner(ids.length + " JTEL supprimé(s) en lot.", false);
+        const labelMotif = motifVal !== "all" ? (" " + motifVal) : " saisie(s)";
+        showBanner(ids.length + labelMotif + " supprimée(s) en lot.", false);
       } catch (err) {
         if (bulkJtelModalErrEl) {
           bulkJtelModalErrEl.textContent = formatGristError(err);
