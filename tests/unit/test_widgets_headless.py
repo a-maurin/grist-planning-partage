@@ -1015,3 +1015,354 @@ def test_bouton_aujourdhui_hors_annee_planning_chrome_headless(tmp_path):
     assert "15/02/2028" in res_2028["toastText"]
     assert "planning 2027" in res_2028["toastText"]
     assert "fin du planning" in res_2028["toastText"]
+
+
+def _construire_planning_html_scroll_fictif(annee=2030):
+    """Construit un planning HTML fictif multi-mois (mars + avril) pour tester la persistance du défilement."""
+    agents = [
+        ("AM", "Alice MARTIN", "Site Nord"),
+        ("BD", "Bob DUPONT", "Site Sud"),
+        ("CB", "Claire BERNARD", "Site Nord"),
+        ("DP", "David PETIT", "Site Sud"),
+        ("ER", "Emma ROBERT", "Site Nord"),
+        ("LR", "Lucas RICHARD", "Site Sud"),
+        ("ND", "Nina DURAND", "Site Nord"),
+        ("TM", "Tom MOREAU", "Site Sud"),
+    ]
+    ths = "".join(
+        f'<th class="col-agent" data-brigade="{site}">{code}</th>'
+        for code, _, site in agents
+    )
+    jours_fr = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+    start = datetime.date(annee, 3, 1)
+    tr_list = []
+    seen_months = set()
+    for offset in range(90):
+        dt = start + datetime.timedelta(days=offset)
+        iso = dt.isoformat()
+        month_key = f"month-{dt.year}-{dt.month:02d}"
+        month_attr = ""
+        if month_key not in seen_months:
+            seen_months.add(month_key)
+            month_attr = f' id="{month_key}" data-month-target="{month_key}"'
+        is_alert = (dt == datetime.date(annee, 3, 18))
+        eff_badge = '<span class="badge-alert">7</span>' if is_alert else '<span class="badge-ok">12</span>'
+        tds = "".join(
+            f'<td class="col-agent" data-brigade="{site}" data-agent="{nom}" data-date="{iso}"></td>'
+            for _, nom, site in agents
+        )
+        tr_list.append(
+            f'<tr class="row-work" data-date="{iso}"{month_attr}>'
+            f'<td class="col-date">{jours_fr[dt.weekday()]} {dt.strftime("%d/%m")}</td>'
+            f'<td class="col-eff">{eff_badge}</td>'
+            f'<td class="col-ops" data-ops="1" data-date="{iso}"><span class="smo">-</span></td>'
+            f'{tds}'
+            f'</tr>'
+        )
+    style_block = """
+    <style>
+      .planning-wrap { height: 100%; display: flex; flex-direction: column; }
+      .planning-scroll { flex: 1; overflow: auto; height: 100%; width: 100%; }
+      .planning-table { border-collapse: separate; border-spacing: 0; width: max-content; }
+      .planning-table thead tr:first-child th { position: sticky; top: 0; height: 34px; background: #1e293b; color: #fff; z-index: 10; }
+      .planning-table th.col-date, .planning-table td.col-date { min-width: 110px; }
+      .planning-table th.col-eff, .planning-table td.col-eff { min-width: 72px; }
+      .planning-table th.col-ops, .planning-table td.col-ops { min-width: 180px; }
+      .planning-table th.col-agent, .planning-table td.col-agent { min-width: 130px; }
+      .planning-table tbody tr td { height: 32px; border-bottom: 1px solid #e2e8f0; }
+    </style>
+    """
+    return (
+        f"{style_block}"
+        f'<div class="planning-wrap">'
+        f'  <div class="planning-scroll" id="scrollArea">'
+        f'    <table class="planning-table">'
+        f'      <thead>'
+        f'        <tr>'
+        f'          <th class="col-date">Date</th>'
+        f'          <th class="col-eff">Effectif</th>'
+        f'          <th class="col-ops">Opérations / Réunions</th>'
+        f'          {ths}'
+        f'        </tr>'
+        f'      </thead>'
+        f'      <tbody>{"".join(tr_list)}</tbody>'
+        f'    </table>'
+        f'  </div>'
+        f'</div>'
+    )
+
+
+def _mock_grist_planning_scroll(planning_html, year, month, day, clear_storage=True):
+    """Construit le stub Grist avec simulation d'enregistrement et remontage onRecords."""
+    tables = {
+        "Planning_HTML": {"id": [1], "Html": [planning_html], "Referentiel_UI_JSON": [""]},
+        "Agents": {
+            "id": [1, 2],
+            "Nom": ["Alice MARTIN", "Bob DUPONT"],
+            "Email": ["alice.martin@exemple.fr", "bob.dupont@exemple.fr"],
+            "Code": ["AM", "BD"],
+            "Brigade": ["Site Nord", "Site Sud"],
+            "Actif": [True, True],
+            "Est_Gestionnaire": [True, False],
+            "Est_Connecte": [True, False],
+            "Validation_Conges_Active": [True, True],
+            "Ordre_Affichage": [1, 2],
+        },
+        "Jours_Feries": {"id": [], "Date": [], "Nom": []},
+        "Types_Evenements": {"id": [1], "Nom": ["Mission terrain"]},
+        "Demandes_Periodes": {"id": []},
+        "Evenements_Collectifs": {"id": []},
+    }
+    clear_js = 'try { window.sessionStorage.removeItem("planning_partage_scroll_anchor_v1"); } catch (_) {}\n' if clear_storage else ""
+    return clear_js + _js_mock_date(year, month, day) + f"""
+    window.__TEST_ON_RECORDS_CB = null;
+    window.__TEST_PLANNING_HTML = {json.dumps(planning_html)};
+    window.__TEST_TABLES = {json.dumps(tables)};
+    window.__TEST_ACTIONS = [];
+    window.__TEST_REMOUNT_SEQ = 0;
+    window.grist = {{
+      ready: function() {{}},
+      onRecords: function(cb) {{ window.__TEST_ON_RECORDS_CB = cb; }},
+      docApi: {{
+        fetchTable: function(name) {{
+          return Promise.resolve(window.__TEST_TABLES[name] || {{ id: [] }});
+        }},
+        applyUserActions: function(actions) {{
+          window.__TEST_ACTIONS.push(actions);
+          setTimeout(function() {{
+            if (typeof window.__TEST_ON_RECORDS_CB === "function") {{
+              window.__TEST_REMOUNT_SEQ += 1;
+              window.__TEST_ON_RECORDS_CB([{{ id: 1, Html: window.__TEST_PLANNING_HTML + "<!-- " + window.__TEST_REMOUNT_SEQ + " -->", Referentiel_UI_JSON: "" }}]);
+            }}
+          }}, 25);
+          return Promise.resolve({{ retValues: [] }});
+        }}
+      }}
+    }};
+    """
+
+
+def test_memorisation_scroll_apres_saisie_autre_mois_et_haut_tableau_chrome_headless(tmp_path):
+    """Vérifie le maintien strict du défilement après saisie individuelle/en lot sur un autre mois et en haut de tableau."""
+    planning_html = _construire_planning_html_scroll_fictif(annee=2030)
+    mock_grist = _mock_grist_planning_scroll(planning_html, 2030, 3, 18, clear_storage=True)
+
+    test_js = """
+    setTimeout(async function() {
+      var res = { jsError: null };
+      var wait = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+      try {
+        var scrollEl = function() { return document.querySelector('#planningMount .planning-scroll'); };
+        var rowToday = function() { return document.querySelector('#planningMount tbody tr[data-date="2030-03-18"]'); };
+
+        // 1. Premier chargement : centré sur Aujourd'hui (2030-03-18)
+        var initRow = rowToday();
+        res.initTodayVisible = Boolean(initRow && initRow.getBoundingClientRect().top >= 0);
+
+        // 2. Ouvrir le tiroir, filtrer eff="__ok__" et scroller en avril (2030-04-15) + scrollLeft=180
+        document.getElementById("btnOpenDrawer").click();
+        await wait(20);
+        var effFilter = document.querySelector('#planningMount [data-col-filter="eff"]');
+        effFilter.value = "__ok__";
+        effFilter.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(20);
+
+        var rowApril = document.querySelector('#planningMount tbody tr[data-date="2030-04-15"]');
+        var s = scrollEl();
+        var thBottom = Math.max.apply(null, Array.from(document.querySelectorAll('#planningMount .planning-table thead th:not(.col-hidden)')).map(function(th) { return th.getBoundingClientRect().bottom; }));
+        s.scrollTop = Math.max(0, s.scrollTop + (rowApril.getBoundingClientRect().top - thBottom));
+        s.scrollLeft = 180;
+        s.dispatchEvent(new Event("scroll"));
+        await wait(45);
+
+        var topBeforeSingle = scrollEl().scrollTop;
+        var leftBeforeSingle = scrollEl().scrollLeft;
+        res.aprilScrollEffective = (topBeforeSingle > 200 && leftBeforeSingle >= 100);
+
+        // 3. Saisie individuelle sur un autre mois (2030-03-04) depuis le tiroir
+        var parseDateKey = Object.keys(window).find(function(k) { return /^parseDate\d{4}$/.test(k); });
+        if (parseDateKey) {
+          window[parseDateKey] = function(dateStr) {
+            if (!dateStr) return null;
+            var p = String(dateStr).split("-").map(Number);
+            var utcMs = Date.UTC(p[0], p[1] - 1, p[2]);
+            return { ts: utcMs / 1000, label: String(p[2]).padStart(2, "0") + "/" + String(p[1]).padStart(2, "0") + "/" + p[0] };
+          };
+        }
+        var agentSel = document.getElementById("agentSelect");
+        if (agentSel && !agentSel.value) {
+          agentSel.value = "Alice MARTIN";
+          agentSel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        var dateDeb = document.getElementById("dateDebut");
+        var dateFin = document.getElementById("dateFin");
+        dateDeb.min = "2030-01-01"; dateDeb.max = "2030-12-31";
+        dateFin.min = "2030-01-01"; dateFin.max = "2030-12-31";
+        var motifSel = document.getElementById("motifConge");
+        var validOpt = Array.from(motifSel.options).find(function(o) { return o.value && o.value !== "__VIDE__"; });
+        motifSel.value = validOpt.value;
+        dateDeb.value = "2030-03-04";
+        dateFin.value = "";
+        document.getElementById("drawerForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await wait(160);
+
+        res.afterSingleTopDiff = Math.abs(scrollEl().scrollTop - topBeforeSingle);
+        res.afterSingleLeftDiff = Math.abs(scrollEl().scrollLeft - leftBeforeSingle);
+        res.afterSingleHasActions = (window.__TEST_ACTIONS.length >= 1);
+
+        // 4. Saisie en lot / récurrence sur mars en restant positionné en avril
+        var enableRec = document.getElementById("enableRecurrence");
+        enableRec.checked = true;
+        enableRec.dispatchEvent(new Event("change", { bubbles: true }));
+        var dowCheck = document.querySelector('.dow-cb[value="1"]');
+        if (dowCheck) dowCheck.checked = true;
+        dateDeb.value = "2030-03-04";
+        dateFin.value = "2030-03-11";
+        motifSel.value = validOpt.value;
+        document.getElementById("drawerForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await wait(160);
+
+        res.afterBatchTopDiff = Math.abs(scrollEl().scrollTop - topBeforeSingle);
+        res.afterBatchLeftDiff = Math.abs(scrollEl().scrollLeft - leftBeforeSingle);
+
+        // 5. Haut de tableau strict (scrollTop === 0) préservé après saisie sur un autre mois (2030-04-20)
+        s = scrollEl();
+        s.scrollTop = 0;
+        s.scrollLeft = 0;
+        s.dispatchEvent(new Event("scroll"));
+        await wait(45);
+        enableRec.checked = false;
+        enableRec.dispatchEvent(new Event("change", { bubbles: true }));
+        dateDeb.value = "2030-04-20";
+        dateFin.value = "";
+        motifSel.value = validOpt.value;
+        document.getElementById("drawerForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await wait(160);
+
+        res.topZeroPreserved = (scrollEl().scrollTop === 0 && scrollEl().scrollLeft === 0);
+
+        // 6. Clic explicite sur Aujourd'hui : 2030-03-18 étant filtré par __ok__, toast affiché et position déplacée
+        document.getElementById("btn-today").click();
+        await wait(40);
+        var toast = document.getElementById("piNavToast");
+        res.todayMovedFromZero = (scrollEl().scrollTop > 100);
+        res.todayToastVisible = !toast.classList.contains("hidden");
+      } catch (err) {
+        res.jsError = err && err.message ? err.message : String(err);
+      }
+      var out = document.createElement("pre");
+      out.id = "SCROLL_TEST_RESULT";
+      out.textContent = JSON.stringify(res);
+      document.body.appendChild(out);
+    }, 80);
+    """
+
+    widget = generer_widget_planning_interactif(
+        agents_choices=["Alice MARTIN", "Bob DUPONT"],
+        sites_noms=["Site Nord", "Site Sud"],
+        annee=2030,
+    )
+    dom = _run_widget_in_headless_chrome(tmp_path, widget, mock_grist, test_js)
+    assert 'id="SCROLL_TEST_RESULT"' in dom
+    res = json.loads(dom.split('id="SCROLL_TEST_RESULT">')[1].split("</pre>")[0])
+    assert res["jsError"] is None
+    assert res["initTodayVisible"] is True
+    assert res["aprilScrollEffective"] is True
+    assert res["afterSingleHasActions"] is True
+    assert res["afterSingleTopDiff"] <= 2
+    assert res["afterSingleLeftDiff"] <= 2
+    assert res["afterBatchTopDiff"] <= 2
+    assert res["afterBatchLeftDiff"] <= 2
+    assert res["topZeroPreserved"] is True
+    assert res["todayMovedFromZero"] is True
+    assert res["todayToastVisible"] is True
+
+
+def test_memorisation_scroll_rechargement_iframe_et_verrou_restauration_chrome_headless(tmp_path):
+    """Vérifie la restauration via sessionStorage au rechargement d'iframe, le verrou anti-écrasement et le repli filtré."""
+    planning_html = _construire_planning_html_scroll_fictif(annee=2030)
+    widget = generer_widget_planning_interactif(
+        agents_choices=["Alice MARTIN", "Bob DUPONT"],
+        sites_noms=["Site Nord", "Site Sud"],
+        annee=2030,
+    )
+
+    # Cas A : rechargement iframe avec ancre en avril + événement scroll transitoire à 0 pendant la restauration
+    anchor_a = json.dumps({"prevTop": 850, "prevLeft": 160, "anchorDate": "2030-04-15", "anchorOffset": 0})
+    mock_a = f'window.sessionStorage.setItem("planning_partage_scroll_anchor_v1", {json.dumps(anchor_a)});\n' + _mock_grist_planning_scroll(planning_html, 2030, 3, 18, clear_storage=False)
+    test_js_a = """
+    setTimeout(async function() {
+      var res = { jsError: null };
+      var wait = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+      try {
+        var s = document.querySelector('#planningMount .planning-scroll');
+        // Simuler un remontage onRecords suivi d'un événement scroll transitoire à 0
+        window.__TEST_ON_RECORDS_CB([{ id: 1, Html: window.__TEST_PLANNING_HTML + "<!-- remount -->", Referentiel_UI_JSON: "" }]);
+        var s2 = document.querySelector('#planningMount .planning-scroll');
+        if (s2) {
+          s2.scrollTop = 0;
+          s2.dispatchEvent(new Event("scroll"));
+        }
+        await wait(80);
+        var finalScroll = document.querySelector('#planningMount .planning-scroll');
+        var rowApril = document.querySelector('#planningMount tbody tr[data-date="2030-04-15"]');
+        var thBottom = Math.max.apply(null, Array.from(document.querySelectorAll('#planningMount .planning-table thead th:not(.col-hidden)')).map(function(th) { return th.getBoundingClientRect().bottom; }));
+        var stored = JSON.parse(window.sessionStorage.getItem("planning_partage_scroll_anchor_v1") || "null");
+        res.aprilNearHeader = Boolean(rowApril && Math.abs(rowApril.getBoundingClientRect().top - thBottom) <= 6);
+        res.scrollLeftRestored = (Math.abs(finalScroll.scrollLeft - 160) <= 2);
+        res.storedNotZero = Boolean(stored && stored.prevTop > 200);
+      } catch (err) {
+        res.jsError = err && err.message ? err.message : String(err);
+      }
+      var out = document.createElement("pre");
+      out.id = "IFRAME_CASE_A";
+      out.textContent = JSON.stringify(res);
+      document.body.appendChild(out);
+    }, 60);
+    """
+    (tmp_path / "case_a").mkdir(exist_ok=True)
+    dom_a = _run_widget_in_headless_chrome(tmp_path / "case_a", widget, mock_a, test_js_a)
+    res_a = json.loads(dom_a.split('id="IFRAME_CASE_A">')[1].split("</pre>")[0])
+    assert res_a["jsError"] is None
+    assert res_a["aprilNearHeader"] is True
+    assert res_a["scrollLeftRestored"] is True
+    assert res_a["storedNotZero"] is True
+
+    # Cas B : rechargement iframe avec prevTop === 0 (haut de tableau)
+    anchor_b = json.dumps({"prevTop": 0, "prevLeft": 0, "anchorDate": "2030-03-01", "anchorOffset": 0})
+    mock_b = f'window.sessionStorage.setItem("planning_partage_scroll_anchor_v1", {json.dumps(anchor_b)});\n' + _mock_grist_planning_scroll(planning_html, 2030, 3, 18, clear_storage=False)
+    test_js_b = """
+    setTimeout(function() {
+      var s = document.querySelector('#planningMount .planning-scroll');
+      var out = document.createElement("pre");
+      out.id = "IFRAME_CASE_B";
+      out.textContent = JSON.stringify({ scrollTop: s ? s.scrollTop : -1, scrollLeft: s ? s.scrollLeft : -1 });
+      document.body.appendChild(out);
+    }, 60);
+    """
+    (tmp_path / "case_b").mkdir(exist_ok=True)
+    dom_b = _run_widget_in_headless_chrome(tmp_path / "case_b", widget, mock_b, test_js_b)
+    res_b = json.loads(dom_b.split('id="IFRAME_CASE_B">')[1].split("</pre>")[0])
+    assert res_b["scrollTop"] == 0
+    assert res_b["scrollLeft"] == 0
+
+    # Cas C : ancre masquée/absente après filtre -> repli sur prevTop/prevLeft bornés sans retour sur Aujourd'hui
+    anchor_c = json.dumps({"prevTop": 900, "prevLeft": 150, "anchorDate": "2099-01-01", "anchorOffset": 0})
+    mock_c = f'window.sessionStorage.setItem("planning_partage_scroll_anchor_v1", {json.dumps(anchor_c)});\n' + _mock_grist_planning_scroll(planning_html, 2030, 3, 18, clear_storage=False)
+    test_js_c = """
+    setTimeout(function() {
+      var s = document.querySelector('#planningMount .planning-scroll');
+      var out = document.createElement("pre");
+      out.id = "IFRAME_CASE_C";
+      out.textContent = JSON.stringify({
+        scrollTop: s ? Math.round(s.scrollTop) : -1,
+        scrollLeft: s ? Math.round(s.scrollLeft) : -1
+      });
+      document.body.appendChild(out);
+    }, 60);
+    """
+    (tmp_path / "case_c").mkdir(exist_ok=True)
+    dom_c = _run_widget_in_headless_chrome(tmp_path / "case_c", widget, mock_c, test_js_c)
+    res_c = json.loads(dom_c.split('id="IFRAME_CASE_C">')[1].split("</pre>")[0])
+    assert res_c["scrollTop"] == 900
+    assert res_c["scrollLeft"] == 150

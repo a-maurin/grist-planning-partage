@@ -1345,6 +1345,11 @@ __COMMON_JS_HELPERS__
     ops: "",
   };
   let hasInitialScrolled = false;
+  const SCROLL_STORAGE_KEY = "planning_partage_scroll_anchor_v1";
+  let savedScrollAnchor = null;
+  let pendingSubmitScrollAnchor = null;
+  let isRestoringScroll = false;
+  let scrollPersistRafId = null;
   let drawerMode = "agent";
   let selectionState = null;
   let pickingRangeEnd = false;
@@ -1858,6 +1863,40 @@ __COMMON_JS_HELPERS__
     return scrollTopEdge;
   }
 
+  function isValidScrollAnchor(anchor) {
+    return Boolean(
+      anchor
+      && typeof anchor === "object"
+      && typeof anchor.prevTop === "number"
+      && Number.isFinite(anchor.prevTop)
+      && anchor.prevTop >= 0
+      && typeof anchor.prevLeft === "number"
+      && Number.isFinite(anchor.prevLeft)
+      && anchor.prevLeft >= 0
+    );
+  }
+
+  function writeScrollAnchorToStorage(anchor) {
+    if (!isValidScrollAnchor(anchor)) return;
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage) {
+        window.sessionStorage.setItem(SCROLL_STORAGE_KEY, JSON.stringify(anchor));
+      }
+    } catch (_) {}
+  }
+
+  function readScrollAnchorFromStorage() {
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage) {
+        const raw = window.sessionStorage.getItem(SCROLL_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return isValidScrollAnchor(parsed) ? parsed : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function captureScrollAnchor() {
     const scrollEl = planningMount.querySelector(".planning-scroll");
     if (!scrollEl) return null;
@@ -1881,11 +1920,47 @@ __COMMON_JS_HELPERS__
     };
   }
 
+  function persistCurrentScrollAnchor(opts) {
+    const anchor = captureScrollAnchor();
+    if (!isValidScrollAnchor(anchor)) return null;
+    savedScrollAnchor = anchor;
+    writeScrollAnchorToStorage(anchor);
+    if (opts && opts.lockForSubmit) {
+      pendingSubmitScrollAnchor = anchor;
+    }
+    return anchor;
+  }
+
+  function attachScrollPersistence(scrollEl) {
+    if (!scrollEl || scrollEl.dataset.piScrollBound === "1") return;
+    scrollEl.dataset.piScrollBound = "1";
+    scrollEl.addEventListener("scroll", () => {
+      if (isRestoringScroll) return;
+      if (scrollPersistRafId && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(scrollPersistRafId);
+        scrollPersistRafId = null;
+      }
+      const persist = () => {
+        scrollPersistRafId = null;
+        if (isRestoringScroll || !planningMount.contains(scrollEl)) return;
+        pendingSubmitScrollAnchor = null;
+        persistCurrentScrollAnchor();
+      };
+      if (typeof requestAnimationFrame === "function") {
+        scrollPersistRafId = requestAnimationFrame(persist);
+      } else {
+        persist();
+      }
+    }, { passive: true });
+  }
+
   function restoreScrollAnchor(anchor) {
     const scrollEl = planningMount.querySelector(".planning-scroll");
-    if (!scrollEl || !anchor) return;
-    scrollEl.scrollLeft = anchor.prevLeft;
-    scrollEl.scrollTop = anchor.prevTop;
+    if (!scrollEl || !isValidScrollAnchor(anchor)) return;
+    const maxLeft = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+    const maxTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    scrollEl.scrollLeft = Math.max(0, Math.min(maxLeft, anchor.prevLeft));
+    scrollEl.scrollTop = Math.max(0, Math.min(maxTop, anchor.prevTop));
     if (!anchor.anchorDate) return;
     const row = Array.from(planningMount.querySelectorAll(".planning-table tbody tr[data-date]:not(.pi-row-filtered)"))
       .find((tr) => tr.dataset.date === anchor.anchorDate);
@@ -1895,7 +1970,7 @@ __COMMON_JS_HELPERS__
     if (rowRect.height > 0) {
       const delta = (rowRect.top - headerBottom) - anchor.anchorOffset;
       if (Math.abs(delta) > 0.5) {
-        scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + delta);
+        scrollEl.scrollTop = Math.max(0, Math.min(maxTop, scrollEl.scrollTop + delta));
       }
     }
   }
@@ -2163,7 +2238,21 @@ __COMMON_JS_HELPERS__
     if (!rawHtml || typeof rawHtml !== "string") return;
     lastRawHtml = rawHtml;
 
-    const scrollAnchor = hasInitialScrolled ? captureScrollAnchor() : null;
+    if (scrollPersistRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(scrollPersistRafId);
+      scrollPersistRafId = null;
+    }
+
+    let scrollAnchor = null;
+    if (isValidScrollAnchor(pendingSubmitScrollAnchor)) {
+      scrollAnchor = pendingSubmitScrollAnchor;
+    } else if (hasInitialScrolled) {
+      scrollAnchor = captureScrollAnchor() || savedScrollAnchor || readScrollAnchorFromStorage();
+    } else {
+      scrollAnchor = readScrollAnchorFromStorage();
+    }
+    isRestoringScroll = true;
+
     const activeEl = document.activeElement;
     let focusedFilter = null;
     if (activeEl && planningMount.contains(activeEl) && activeEl.dataset && activeEl.dataset.colFilter) {
@@ -2203,24 +2292,46 @@ __COMMON_JS_HELPERS__
     applyColumnFilters();
 
     const newScroll = planningMount.querySelector(".planning-scroll");
-    if (hasInitialScrolled) {
-      if (newScroll && scrollAnchor) {
+    attachScrollPersistence(newScroll);
+    if (isValidScrollAnchor(scrollAnchor)) {
+      hasInitialScrolled = true;
+      if (newScroll) {
         restoreScrollAnchor(scrollAnchor);
-        let userScrolled = false;
-        const onUserScroll = () => { userScrolled = true; };
-        newScroll.addEventListener("scroll", onUserScroll, { passive: true, once: true });
-        if (typeof requestAnimationFrame === "function") {
-          requestAnimationFrame(() => {
-            newScroll.removeEventListener("scroll", onUserScroll);
-            if (!userScrolled && planningMount.contains(newScroll)) {
-              restoreScrollAnchor(scrollAnchor);
-            }
+        let userInteracted = false;
+        const onUserInteract = () => { userInteracted = true; };
+        const interactEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
+        interactEvents.forEach((evt) => {
+          newScroll.addEventListener(evt, onUserInteract, { passive: true, once: true });
+        });
+        const finalizeRestore = () => {
+          interactEvents.forEach((evt) => {
+            newScroll.removeEventListener(evt, onUserInteract);
           });
+          if (!userInteracted && planningMount.contains(newScroll)) {
+            restoreScrollAnchor(scrollAnchor);
+          }
+          const updatedAnchor = captureScrollAnchor() || scrollAnchor;
+          savedScrollAnchor = updatedAnchor;
+          writeScrollAnchorToStorage(updatedAnchor);
+          pendingSubmitScrollAnchor = null;
+          isRestoringScroll = false;
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(finalizeRestore);
+        } else {
+          finalizeRestore();
         }
+      } else {
+        pendingSubmitScrollAnchor = null;
+        isRestoringScroll = false;
       }
     } else {
       navigateToToday({ silent: true });
       hasInitialScrolled = true;
+      savedScrollAnchor = captureScrollAnchor();
+      writeScrollAnchorToStorage(savedScrollAnchor);
+      pendingSubmitScrollAnchor = null;
+      isRestoringScroll = false;
     }
 
     if (focusedFilter) {
@@ -2849,6 +2960,7 @@ __COMMON_JS_HELPERS__
       }
 
       if (actions.length > 0) {
+        persistCurrentScrollAnchor({ lockForSubmit: true });
         await grist.docApi.applyUserActions(actions);
       }
 
@@ -2866,6 +2978,7 @@ __COMMON_JS_HELPERS__
       confirmBanner.classList.remove("hidden");
 
       await Promise.all([refreshEventsCache(), refreshDemandsCache(), refreshPlanningTable()]);
+      pendingSubmitScrollAnchor = null;
       if (refreshTimerId) clearTimeout(refreshTimerId);
       refreshTimerId = setTimeout(() => {
         refreshEventsCache();
@@ -2873,6 +2986,7 @@ __COMMON_JS_HELPERS__
         refreshPlanningTable();
       }, 700);
     } catch (err) {
+      pendingSubmitScrollAnchor = null;
       showError(formatGristError(err));
     } finally {
       eventJoinBusy = false;
@@ -3670,7 +3784,13 @@ __COMMON_JS_HELPERS__
 
   async function submitActionsAndShowRecap(actions, recapData) {
     const keptAgent = getSelectedAgent();
-    await grist.docApi.applyUserActions(actions);
+    persistCurrentScrollAnchor({ lockForSubmit: true });
+    try {
+      await grist.docApi.applyUserActions(actions);
+    } catch (err) {
+      pendingSubmitScrollAnchor = null;
+      throw err;
+    }
     cancelEditDemand();
     closePresenceExcepPanel();
     clearConflictBox();
@@ -3700,6 +3820,7 @@ __COMMON_JS_HELPERS__
     updateFormConditionalUI();
 
     await Promise.all([refreshDemandsCache(), refreshPlanningTable()]);
+    pendingSubmitScrollAnchor = null;
     if (refreshTimerId) clearTimeout(refreshTimerId);
     refreshTimerId = setTimeout(() => {
       refreshDemandsCache();
@@ -3772,6 +3893,7 @@ __COMMON_JS_HELPERS__
 
   btnToday.addEventListener("click", () => {
     navigateToToday({ silent: false });
+    persistCurrentScrollAnchor();
   });
 
   if (piNavToastAction) {
@@ -3943,6 +4065,7 @@ __COMMON_JS_HELPERS__
     if (action === "confirm-del") {
       btn.disabled = true;
       try {
+        persistCurrentScrollAnchor({ lockForSubmit: true });
         await grist.docApi.applyUserActions([["RemoveRecord", "Demandes_Periodes", rid]]);
         confirmDeleteDemandId = null;
         if (editingDemandId === rid) cancelEditDemand();
@@ -3957,12 +4080,14 @@ __COMMON_JS_HELPERS__
         });
         confirmBanner.classList.remove("hidden");
         await Promise.all([refreshDemandsCache(), refreshPlanningTable()]);
+        pendingSubmitScrollAnchor = null;
         if (refreshTimerId) clearTimeout(refreshTimerId);
         refreshTimerId = setTimeout(() => {
           refreshDemandsCache();
           refreshPlanningTable();
         }, 700);
       } catch (err) {
+        pendingSubmitScrollAnchor = null;
         showError(formatGristError(err));
       }
       return;
@@ -3971,6 +4096,7 @@ __COMMON_JS_HELPERS__
       btn.disabled = true;
       const nextVal = action === "ask-annul";
       try {
+        persistCurrentScrollAnchor({ lockForSubmit: true });
         await grist.docApi.applyUserActions([["UpdateRecord", "Demandes_Periodes", rid, { Annulation_Demandee: nextVal }]]);
         renderRecap({
           agent: row.Agent,
@@ -3983,12 +4109,14 @@ __COMMON_JS_HELPERS__
         });
         confirmBanner.classList.remove("hidden");
         await Promise.all([refreshDemandsCache(), refreshPlanningTable()]);
+        pendingSubmitScrollAnchor = null;
         if (refreshTimerId) clearTimeout(refreshTimerId);
         refreshTimerId = setTimeout(() => {
           refreshDemandsCache();
           refreshPlanningTable();
         }, 700);
       } catch (err) {
+        pendingSubmitScrollAnchor = null;
         showError(formatGristError(err));
       }
     }
@@ -4034,6 +4162,7 @@ __COMMON_JS_HELPERS__
     if (action === "ev-confirm-del") {
       btn.disabled = true;
       try {
+        persistCurrentScrollAnchor({ lockForSubmit: true });
         await grist.docApi.applyUserActions([["RemoveRecord", "Evenements_Collectifs", evId]]);
         confirmDeleteEventId = null;
         if (editingEventId === evId) cancelEditEvent();
@@ -4048,12 +4177,14 @@ __COMMON_JS_HELPERS__
         });
         confirmBanner.classList.remove("hidden");
         await Promise.all([refreshEventsCache(), refreshPlanningTable()]);
+        pendingSubmitScrollAnchor = null;
         if (refreshTimerId) clearTimeout(refreshTimerId);
         refreshTimerId = setTimeout(() => {
           refreshEventsCache();
           refreshPlanningTable();
         }, 700);
       } catch (err) {
+        pendingSubmitScrollAnchor = null;
         showError(formatGristError(err));
       }
     }
@@ -4138,6 +4269,7 @@ __COMMON_JS_HELPERS__
       const action = wasEditingId !== null
         ? ["UpdateRecord", "Evenements_Collectifs", wasEditingId, fields]
         : ["AddRecord", "Evenements_Collectifs", null, fields];
+      persistCurrentScrollAnchor({ lockForSubmit: true });
       await grist.docApi.applyUserActions([action]);
       cancelEditEvent();
       evIntituleInput.value = "";
@@ -4159,12 +4291,14 @@ __COMMON_JS_HELPERS__
       confirmBanner.classList.remove("hidden");
 
       await Promise.all([refreshEventsCache(), refreshPlanningTable()]);
+      pendingSubmitScrollAnchor = null;
       if (refreshTimerId) clearTimeout(refreshTimerId);
       refreshTimerId = setTimeout(() => {
         refreshEventsCache();
         refreshPlanningTable();
       }, 700);
     } catch (err) {
+      pendingSubmitScrollAnchor = null;
       showError(formatGristError(err));
     } finally {
       btnSubmitEvent.disabled = false;
