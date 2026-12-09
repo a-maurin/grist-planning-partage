@@ -4,7 +4,7 @@
 """
 Exporteur du planning partagé depuis Grist.
 
-Ce script extrait le planning prévisionnel 2027 hébergé sur Grist
+Ce script extrait le planning prévisionnel hébergé sur Grist
 et génère le classeur Excel mis en page comprenant :
 1. « Planning_partage » : vue linéaire annuelle (365 jours) avec en-têtes à deux niveaux,
    volets figés et nuancier pastel.
@@ -17,6 +17,11 @@ import sys
 import json
 import re
 import datetime
+try:
+    from zoneinfo import ZoneInfo
+    _PARIS_TZ = ZoneInfo("Europe/Paris")
+except Exception:
+    _PARIS_TZ = datetime.timezone.utc
 import requests
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
@@ -41,9 +46,26 @@ from config import (
     TABLE_PLANNING,
     ZONE_VACANCES,
     get_grist_credentials,
+    normaliser_grist_api_url,
 )
 from creer_planning_partage import obtenir_vacances_scolaires
 REQUEST_TIMEOUT = 20
+
+
+def _get_doc_id(doc_id=None):
+    """Retourne l'identifiant du document Grist actif (env GRIST_DOC_ID prioritaire)."""
+    return str(doc_id or os.environ.get("GRIST_DOC_ID") or DOC_ID).strip()
+
+
+def _resolve_grist_credentials(api_url=None, api_key=None):
+    """Résout dynamiquement (api_url, api_key) en normalisant l'URL."""
+    resolved_url = api_url or os.environ.get("GRIST_API_URL")
+    resolved_key = api_key or os.environ.get("GRIST_API_KEY")
+    if not resolved_url or not resolved_key:
+        cfg_url, cfg_key = get_grist_credentials()
+        resolved_url = resolved_url or cfg_url
+        resolved_key = resolved_key or cfg_key
+    return normaliser_grist_api_url(resolved_url), str(resolved_key).strip()
 
 
 AGENTS = [{"id": a["Code"], "name": a["Nom"]} for a in AGENTS_INITIAUX]
@@ -127,6 +149,49 @@ HEADER_BORDER = Border(left=Side(style='thin', color='BFBFBF'),
 CENTER = Alignment(horizontal='center', vertical='center')
 WRAP_ALIGNMENT = Alignment(horizontal='center', vertical='center', wrap_text=True)
 
+PENDING_DEFAULT_CODES = ("ST", "DT", "JFT")
+CONFIDENTIAL_PENDING_CODES = {"AM", "1/2 AM", "ASA", "1/2 ASA"}
+PENDING_WE_AUTO_CODES = {"ST", "DT", "JFT", "ASEN", "ASIE"}
+PENDING_GREEN_CODES = {"ST", "DT", "JFT"}
+PENDING_OVERRIDABLE_REST_CODES = {"RH", "JF"}
+
+PENDING_GREEN_FILL = PatternFill(start_color="E8F5E9", end_color="E8F5E9", fill_type="solid")
+PENDING_OTHER_FILL = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+PENDING_GREEN_FONT = Font(name='Arial', size=9, italic=True, color='1B5E20')
+PENDING_OTHER_FONT = Font(name='Arial', size=9, italic=True, color='374151')
+PENDING_GREEN_BORDER = Border(
+    left=Side(style='dashed', color='43A047'),
+    right=Side(style='dashed', color='43A047'),
+    top=Side(style='dashed', color='43A047'),
+    bottom=Side(style='dashed', color='43A047'),
+)
+PENDING_OTHER_BORDER = Border(
+    left=Side(style='dashed', color='6B7280'),
+    right=Side(style='dashed', color='6B7280'),
+    top=Side(style='dashed', color='6B7280'),
+    bottom=Side(style='dashed', color='6B7280'),
+)
+PENDING_LEGEND_TEXT = "Code ? (italique, bordure en tirets) : demande en attente d'arbitrage, incluse dans les effectifs et la synthèse"
+
+
+def _get_pending_style(code):
+    """Retourne le triplet (fill, font, border) pour un code en attente."""
+    norm = str(code or "").replace("1/2 ", "").strip().upper()
+    if norm in PENDING_GREEN_CODES:
+        return PENDING_GREEN_FILL, PENDING_GREEN_FONT, PENDING_GREEN_BORDER
+    return PENDING_OTHER_FILL, PENDING_OTHER_FONT, PENDING_OTHER_BORDER
+
+
+def _can_override_with_pending(validated_code, pending_code):
+    """Autorise une demande en attente sur créneau vide ou sur repos par défaut (RH/JF pour ST/DT/JFT)."""
+    if not pending_code:
+        return False
+    val_up = str(validated_code or "").strip().upper()
+    if not val_up:
+        return True
+    pend_base = str(pending_code or "").replace("1/2 ", "").strip().upper()
+    return val_up in PENDING_OVERRIDABLE_REST_CODES and pend_base in PENDING_GREEN_CODES
+
 MONTH_ABBR = {
     1: "jan", 2: "fév", 3: "mar", 4: "avr", 5: "mai", 6: "jun",
     7: "jul", 8: "aoû", 9: "sep", 10: "oct", 11: "nov", 12: "déc"
@@ -201,14 +266,14 @@ def load_absence_rules_from_grist(api_url=None, api_key=None):
     types_abs_ids = set()
 
     try:
-        if not api_url or not api_key:
-            api_url, api_key = get_grist_credentials()
+        api_url, api_key = _resolve_grist_credentials(api_url, api_key)
     except Exception:
         return {"absent_codes": absent_codes, "collective_events": []}
+    doc_id = _get_doc_id()
     headers = {"Authorization": f"Bearer {api_key}"}
 
     try:
-        r_ref = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Referentiel_Codes/records", headers=headers, timeout=REQUEST_TIMEOUT)
+        r_ref = requests.get(f"{api_url}/docs/{doc_id}/tables/Referentiel_Codes/records", headers=headers, timeout=REQUEST_TIMEOUT)
         if r_ref.status_code == 200:
             for rec in r_ref.json().get("records", []):
                 f = rec.get("fields", {})
@@ -221,7 +286,7 @@ def load_absence_rules_from_grist(api_url=None, api_key=None):
         pass
 
     try:
-        r_types = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Types_Evenements/records", headers=headers, timeout=REQUEST_TIMEOUT)
+        r_types = requests.get(f"{api_url}/docs/{doc_id}/tables/Types_Evenements/records", headers=headers, timeout=REQUEST_TIMEOUT)
         if r_types.status_code == 200:
             for rec in r_types.json().get("records", []):
                 f = rec.get("fields", {})
@@ -238,7 +303,7 @@ def load_absence_rules_from_grist(api_url=None, api_key=None):
     collective_events = []
     if types_abs_ids:
         try:
-            r_ev = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Evenements_Collectifs/records", headers=headers, timeout=REQUEST_TIMEOUT)
+            r_ev = requests.get(f"{api_url}/docs/{doc_id}/tables/Evenements_Collectifs/records", headers=headers, timeout=REQUEST_TIMEOUT)
             if r_ev.status_code == 200:
                 for rec in r_ev.json().get("records", []):
                     f = rec.get("fields", {})
@@ -301,10 +366,10 @@ def load_agents_from_grist(api_url=None, api_key=None):
     """Charge la liste ordonnée des agents actifs depuis Grist avec repli sur AGENTS."""
     fallback_order = {a["id"]: idx for idx, a in enumerate(AGENTS, start=1)}
     try:
-        if not api_url or not api_key:
-            api_url, api_key = get_grist_credentials()
+        api_url, api_key = _resolve_grist_credentials(api_url, api_key)
+        doc_id = _get_doc_id()
         headers = {"Authorization": f"Bearer {api_key}"}
-        resp = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Agents/records", headers=headers, timeout=REQUEST_TIMEOUT)
+        resp = requests.get(f"{api_url}/docs/{doc_id}/tables/Agents/records", headers=headers, timeout=REQUEST_TIMEOUT)
         if resp.status_code == 200:
             rows = []
             for rec in resp.json().get("records", []):
@@ -324,14 +389,14 @@ def load_agents_from_grist(api_url=None, api_key=None):
 
 
 def load_data_from_grist(api_url=None, api_key=None):
-    if not api_url or not api_key:
-        api_url, api_key = get_grist_credentials()
+    api_url, api_key = _resolve_grist_credentials(api_url, api_key)
+    doc_id = _get_doc_id()
     headers = {"Authorization": f"Bearer {api_key}"}
 
     agents_list = load_agents_from_grist(api_url, api_key)
 
-    print("Interrogation de l'API Grist pour le planning 2027...")
-    resp = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Planning/records", headers=headers, timeout=REQUEST_TIMEOUT)
+    print("Interrogation de l'API Grist pour le planning...")
+    resp = requests.get(f"{api_url}/docs/{doc_id}/tables/{TABLE_PLANNING}/records", headers=headers, timeout=REQUEST_TIMEOUT)
     if resp.status_code in (401, 403):
         raise GristAuthError(f"Erreur d'authentification Grist ({resp.status_code}): clé d'API invalide ou révoquée.")
     if resp.status_code != 200:
@@ -383,10 +448,10 @@ def load_data_from_grist(api_url=None, api_key=None):
 def load_vacances_from_grist(api_url=None, api_key=None):
     """Charge le référentiel des vacances scolaires depuis Grist avec repli automatique sur le calendrier officiel configuré."""
     try:
-        if not api_url or not api_key:
-            api_url, api_key = get_grist_credentials()
+        api_url, api_key = _resolve_grist_credentials(api_url, api_key)
+        doc_id = _get_doc_id()
         headers = {"Authorization": f"Bearer {api_key}"}
-        resp = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Vacances_Scolaires/records", headers=headers, timeout=REQUEST_TIMEOUT)
+        resp = requests.get(f"{api_url}/docs/{doc_id}/tables/Vacances_Scolaires/records", headers=headers, timeout=REQUEST_TIMEOUT)
         if resp.status_code == 200:
             recs = resp.json().get("records", [])
             vac_list = []
@@ -415,7 +480,145 @@ def load_vacances_from_grist(api_url=None, api_key=None):
         (datetime.date(2027, 12, 18), datetime.date(2027, 12, 31), "Vacances de Noël")
     ]
 
-def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None):
+def _parse_pending_date(raw_val):
+    """Convertit un timestamp Grist (heure Europe/Paris), une date ou une chaîne ISO en datetime.date."""
+    if raw_val is None or raw_val == "":
+        return None
+    if isinstance(raw_val, datetime.datetime):
+        return raw_val.date()
+    if isinstance(raw_val, datetime.date):
+        return raw_val
+    if isinstance(raw_val, (int, float)):
+        return datetime.datetime.fromtimestamp(raw_val, tz=_PARIS_TZ).date()
+    if isinstance(raw_val, str):
+        txt = raw_val.strip()[:10]
+        try:
+            return datetime.date.fromisoformat(txt)
+        except ValueError:
+            return None
+    return None
+
+
+def _resolve_pending_agent_name(raw_agent, agents_id_map, api_url, headers):
+    """Résout un nom d'agent depuis un texte ou un identifiant numérique Grist."""
+    if isinstance(raw_agent, int) or (isinstance(raw_agent, str) and raw_agent.strip().isdigit()):
+        agent_id = int(raw_agent)
+        if not agents_id_map:
+            try:
+                doc_id = _get_doc_id()
+                r_ag = requests.get(
+                    f"{api_url}/docs/{doc_id}/tables/Agents/records",
+                    headers=headers,
+                    timeout=REQUEST_TIMEOUT,
+                )
+                if r_ag.status_code == 200:
+                    for rec in r_ag.json().get("records", []):
+                        nom = str((rec.get("fields") or {}).get("Nom") or "").strip()
+                        if nom:
+                            agents_id_map[rec["id"]] = nom
+            except Exception:
+                pass
+        return agents_id_map.get(agent_id, "")
+    return str(raw_agent or "").strip()
+
+
+def _parse_pending_slots(raw_creneau):
+    """Retourne les créneaux cibles selon le libellé Creneau de Demandes_Periodes."""
+    c_low = str(raw_creneau or "").strip().lower()
+    if c_low in ("matin", "matin uniquement"):
+        return ("Matin",)
+    if c_low in ("après-midi", "apres-midi", "après-midi uniquement", "apres-midi uniquement"):
+        return ("AprèsMidi",)
+    return ("Matin", "AprèsMidi")
+
+
+def load_pending_demands_from_grist(
+    api_url=None,
+    api_key=None,
+    year=None,
+    allowed_codes=PENDING_DEFAULT_CODES,
+    feries_dates=None,
+):
+    """Charge les demandes en attente depuis Grist avec repli silencieux sur {}."""
+    try:
+        api_url, api_key = _resolve_grist_credentials(api_url, api_key)
+        doc_id = _get_doc_id()
+        headers = {"Authorization": f"Bearer {api_key}"}
+        resp = requests.get(
+            f"{api_url}/docs/{doc_id}/tables/Demandes_Periodes/records",
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return {}
+
+        if allowed_codes is None:
+            allowed_set = {c.upper() for c in VALID_DAY_CODES} - CONFIDENTIAL_PENDING_CODES
+        else:
+            allowed_set = {str(c).strip().upper() for c in allowed_codes} - CONFIDENTIAL_PENDING_CODES
+
+        year_start = None
+        year_end = None
+        if year is not None:
+            year_int = int(year)
+            year_start = datetime.date(year_int, 1, 1)
+            year_end = datetime.date(year_int, 12, 31)
+
+        agents_id_map = {}
+        pending = {}
+        for rec in resp.json().get("records", []):
+            f = rec.get("fields", {})
+            if str(f.get("Statut_Validation") or "").strip() != "En attente":
+                continue
+            if bool(f.get("Est_Valide")):
+                continue
+
+            agent_name = _resolve_pending_agent_name(f.get("Agent"), agents_id_map, api_url, headers)
+            if not agent_name:
+                continue
+
+            motif_candidates = [
+                str(f.get(k) or "").strip()
+                for k in ("Motif", "Activite_Libre", "Motif_Conge")
+                if str(f.get(k) or "").strip()
+            ]
+            if not motif_candidates or motif_candidates[0].lower().startswith("case vide"):
+                continue
+
+            d_deb = _parse_pending_date(f.get("Date_Debut"))
+            d_fin = _parse_pending_date(f.get("Date_Fin")) or d_deb
+            if not d_deb or not d_fin or d_fin < d_deb:
+                continue
+            if year_start is not None and (d_fin < year_start or d_deb > year_end):
+                continue
+
+            slots = _parse_pending_slots(f.get("Creneau"))
+            include_off = bool(f.get("Inclure_WE_Feries"))
+            cur_d = max(d_deb, year_start) if year_start is not None else d_deb
+            end_d = min(d_fin, year_end) if year_end is not None else d_fin
+            while cur_d <= end_d:
+                is_ferie = (cur_d in feries_dates) if feries_dates is not None else True
+                code = ""
+                for cand in motif_candidates:
+                    if cand.lower().startswith("case vide"):
+                        continue
+                    code = extract_valid_code(cand, date=cur_d, is_ferie=is_ferie)
+                    if code:
+                        break
+                code_up = code.upper() if code else ""
+                if code and code_up not in CONFIDENTIAL_PENDING_CODES and code_up in allowed_set:
+                    is_off_day = cur_d.weekday() >= 5 or (feries_dates is not None and cur_d in feries_dates)
+                    if not (is_off_day and not include_off and code_up not in PENDING_WE_AUTO_CODES):
+                        for slot in slots:
+                            pending[(cur_d, agent_name, slot)] = code
+                cur_d += datetime.timedelta(days=1)
+
+        return pending
+    except Exception:
+        return {}
+
+
+def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None, pending_demands=None):
     """Génère la feuille Planning_partage enrichie (en-têtes 2 niveaux, volets figés, nuancier flashy et mise en page A3 R/V)."""
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
@@ -522,14 +725,21 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
             op_cell.fill = holiday_fill
             op_cell.font = BOLD_WHITE_FONT
 
-        # Décompte effectifs présents
+        # Décompte effectifs présents (inclut les souhaits en attente affichés)
+        pending_map = pending_demands or {}
         pres = 0.0
         for a in agents:
-            matin_raw = str(dr.get(f"{a}_RawMatin", dr.get(f"{a}_Matin", "")) or "").strip()
-            aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", dr.get(f"{a}_AprèsMidi", "")) or "").strip()
-            if not is_slot_absent(matin_raw, absence_rules=absence_rules, dt=dt):
+            matin_code = str(dr.get(f"{a}_Matin", "") or "").strip()
+            apres_code = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
+            matin_raw = str(dr.get(f"{a}_RawMatin", matin_code) or "").strip()
+            aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", apres_code) or "").strip()
+            p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+            p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+            eff_matin_raw = p_m if _can_override_with_pending(matin_code, p_m) else matin_raw
+            eff_aprem_raw = p_a if _can_override_with_pending(apres_code, p_a) else aprem_raw
+            if not is_slot_absent(eff_matin_raw, absence_rules=absence_rules, dt=dt):
                 pres += 0.5
-            if not is_slot_absent(aprem_raw, absence_rules=absence_rules, dt=dt):
+            if not is_slot_absent(eff_aprem_raw, absence_rules=absence_rules, dt=dt):
                 pres += 0.5
 
         pres_cell = ws.cell(row=r, column=3, value=int(pres) if pres == int(pres) else f"{pres:.1f}")
@@ -548,28 +758,46 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
             matin_code = str(dr.get(f"{a}_Matin", "")).strip()
             apres_code = str(dr.get(f"{a}_AprèsMidi", "")).strip()
 
-            c_m = ws.cell(row=r, column=4 + i * 2, value=matin_code if matin_code else "")
+            c_m = ws.cell(row=r, column=4 + i * 2)
             c_m.alignment = CENTER
-            c_m.border = THIN_BORDER
-            col_m = FLASHY_PALETTE.get(matin_code, "FFFFFF")
-            c_m.fill = PatternFill(start_color=col_m, end_color=col_m, fill_type="solid")
-            if matin_code in DARK_BACKGROUNDS:
-                c_m.font = BOLD_WHITE_FONT
+            p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+            if _can_override_with_pending(matin_code, p_m):
+                c_m.value = f"{p_m} ?"
+                p_fill, p_font, p_border = _get_pending_style(p_m)
+                c_m.fill = p_fill
+                c_m.font = p_font
+                c_m.border = p_border
             elif matin_code:
-                c_m.font = BOLD_FONT
+                c_m.value = matin_code
+                c_m.border = THIN_BORDER
+                col_m = FLASHY_PALETTE.get(matin_code, "FFFFFF")
+                c_m.fill = PatternFill(start_color=col_m, end_color=col_m, fill_type="solid")
+                c_m.font = BOLD_WHITE_FONT if matin_code in DARK_BACKGROUNDS else BOLD_FONT
             else:
+                c_m.value = ""
+                c_m.border = THIN_BORDER
+                c_m.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
                 c_m.font = REGULAR_FONT
 
-            c_a = ws.cell(row=r, column=4 + i * 2 + 1, value=apres_code if apres_code else "")
+            c_a = ws.cell(row=r, column=4 + i * 2 + 1)
             c_a.alignment = CENTER
-            c_a.border = THIN_BORDER
-            col_a = FLASHY_PALETTE.get(apres_code, "FFFFFF")
-            c_a.fill = PatternFill(start_color=col_a, end_color=col_a, fill_type="solid")
-            if apres_code in DARK_BACKGROUNDS:
-                c_a.font = BOLD_WHITE_FONT
+            p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+            if _can_override_with_pending(apres_code, p_a):
+                c_a.value = f"{p_a} ?"
+                p_fill, p_font, p_border = _get_pending_style(p_a)
+                c_a.fill = p_fill
+                c_a.font = p_font
+                c_a.border = p_border
             elif apres_code:
-                c_a.font = BOLD_FONT
+                c_a.value = apres_code
+                c_a.border = THIN_BORDER
+                col_a = FLASHY_PALETTE.get(apres_code, "FFFFFF")
+                c_a.fill = PatternFill(start_color=col_a, end_color=col_a, fill_type="solid")
+                c_a.font = BOLD_WHITE_FONT if apres_code in DARK_BACKGROUNDS else BOLD_FONT
             else:
+                c_a.value = ""
+                c_a.border = THIN_BORDER
+                c_a.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
                 c_a.font = REGULAR_FONT
 
         ws.row_dimensions[r].height = 22
@@ -578,46 +806,108 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
         if dt.month == 6 and dt.day == 30:
             ws.row_breaks.append(Break(id=r))
 
-def calculate_totals(df, agents):
+    ws.oddFooter.left.text = PENDING_LEGEND_TEXT
+
+def calculate_totals(df, agents, pending_demands=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     types = list(VALID_DAY_CODES)
     tot = {a: {t: 0 for t in types} for a in agents}
+    pending_map = pending_demands or {}
 
     for day in df:
+        cur_d = _parse_pending_date(day.get("Date")) if pending_map else None
         for a in agents:
-            matin = day.get(f"{a}_Matin", "")
-            après_midi = day.get(f"{a}_AprèsMidi", "")
+            raw_m = str(day.get(f"{a}_Matin", "") or "").strip()
+            raw_a = str(day.get(f"{a}_AprèsMidi", "") or "").strip()
+            if pending_map and cur_d is not None:
+                p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+                p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+                matin = p_m if _can_override_with_pending(raw_m, p_m) else raw_m
+                après_midi = p_a if _can_override_with_pending(raw_a, p_a) else raw_a
+            else:
+                matin = raw_m
+                après_midi = raw_a
 
             if matin == après_midi and matin != "" and not matin.startswith("1/2 "):
-                tot[a][matin] += 1
+                if matin in tot[a]:
+                    tot[a][matin] += 1
             elif matin.startswith("1/2 ") and après_midi == "":
-                tot[a][matin] += 1
+                if matin in tot[a]:
+                    tot[a][matin] += 1
             elif après_midi.startswith("1/2 ") and matin == "":
-                tot[a][après_midi] += 1
+                if après_midi in tot[a]:
+                    tot[a][après_midi] += 1
             elif matin.startswith("1/2 ") and après_midi.startswith("1/2 "):
-                tot[a][matin] += 1
-                tot[a][après_midi] += 1
+                if matin in tot[a]:
+                    tot[a][matin] += 1
+                if après_midi in tot[a]:
+                    tot[a][après_midi] += 1
             elif matin != "" and après_midi == "" and not matin.startswith("1/2 "):
                 demi_type = f"1/2 {matin}"
                 if demi_type in tot[a]:
                     tot[a][demi_type] += 1
-                tot[a][matin] += 1
-            elif matin != après_midi and matin != "" and après_midi != "" and not matin.startswith("1/2 ") and not après_midi.startswith("1/2 "):
-                demi_m = f"1/2 {matin}"
-                demi_a = f"1/2 {après_midi}"
-                if demi_m in tot[a]:
-                    tot[a][demi_m] += 1
-                if demi_a in tot[a]:
-                    tot[a][demi_a] += 1
-                tot[a][matin] += 1
-                tot[a][après_midi] += 1
+                if matin in tot[a]:
+                    tot[a][matin] += 1
+            elif après_midi != "" and matin == "" and not après_midi.startswith("1/2 "):
+                demi_type = f"1/2 {après_midi}"
+                if demi_type in tot[a]:
+                    tot[a][demi_type] += 1
+                if après_midi in tot[a]:
+                    tot[a][après_midi] += 1
+            elif matin != après_midi and matin != "" and après_midi != "":
+                if not matin.startswith("1/2 "):
+                    demi_m = f"1/2 {matin}"
+                    if demi_m in tot[a]:
+                        tot[a][demi_m] += 1
+                if not après_midi.startswith("1/2 "):
+                    demi_a = f"1/2 {après_midi}"
+                    if demi_a in tot[a]:
+                        tot[a][demi_a] += 1
+                if matin in tot[a]:
+                    tot[a][matin] += 1
+                if après_midi in tot[a]:
+                    tot[a][après_midi] += 1
 
     return tot
 
-def create_synthesis(ws, df, agents, start_row):
+
+def calculate_pending_totals(df, agents, pending_demands=None, codes=PENDING_DEFAULT_CODES):
+    """Calcule le nombre de jours/demi-journées issus de demandes en attente par agent et par code."""
+    if hasattr(df, "to_dict"):
+        df = df.to_dict(orient="records")
+    ptot = {a: {c: 0 for c in codes} for a in agents}
+    pending_map = pending_demands or {}
+    if not pending_map:
+        return ptot
+
+    for day in df:
+        cur_d = _parse_pending_date(day.get("Date"))
+        if cur_d is None:
+            continue
+        for a in agents:
+            raw_m = str(day.get(f"{a}_Matin", "") or "").strip()
+            raw_a = str(day.get(f"{a}_AprèsMidi", "") or "").strip()
+            p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+            p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+            eff_pm = p_m if _can_override_with_pending(raw_m, p_m) else ""
+            eff_pa = p_a if _can_override_with_pending(raw_a, p_a) else ""
+            if eff_pm and eff_pm == eff_pa:
+                if eff_pm in ptot[a]:
+                    ptot[a][eff_pm] += 1
+            else:
+                if eff_pm in ptot[a]:
+                    ptot[a][eff_pm] += 1
+                if eff_pa in ptot[a]:
+                    ptot[a][eff_pa] += 1
+
+    return ptot
+
+
+def create_synthesis(ws, df, agents, start_row, pending_demands=None):
     types = ["ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "JF", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC", "JTEL", "1/2 JTEL", "CA", "1/2 CA", "FRAC", "RT", "1/2 RT", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"]
-    totals = calculate_totals(df, agents)
+    totals = calculate_totals(df, agents, pending_demands=pending_demands)
+    pending_totals = calculate_pending_totals(df, agents, pending_demands=pending_demands)
     ws.cell(row=start_row, column=1, value="Type de jour").font = BOLD_FONT
     ws.cell(row=start_row + 1, column=1, value="Libellé").font = BOLD_FONT
     for c, a in enumerate(agents, start=2):
@@ -634,11 +924,35 @@ def create_synthesis(ws, df, agents, start_row):
             cell.font = BOLD_WHITE_FONT if t in DARK_BACKGROUNDS else BOLD_FONT
             cell.border = THIN_BORDER
             cell.alignment = CENTER
+
+    pend_start = start_row + 2 + len(types) + 1
+    hdr_cell = ws.cell(row=pend_start, column=1, value="Dont en attente")
+    hdr_cell.font = Font(name='Arial', size=9, bold=True, italic=True, color='1B5E20')
+    for idx, code in enumerate(PENDING_DEFAULT_CODES, start=1):
+        ri = pend_start + idx
+        p_fill, p_font, p_border = _get_pending_style(code)
+        lbl_cell = ws.cell(row=ri, column=1, value=f"{code} ?")
+        lbl_cell.font = p_font
+        lbl_cell.alignment = CENTER
+        lbl_cell.fill = p_fill
+        lbl_cell.border = p_border
+        for c in range(2, 2 + len(agents)):
+            cell = ws.cell(row=ri, column=c, value=pending_totals[agents[c - 2]].get(code, 0))
+            cell.fill = p_fill
+            cell.font = p_font
+            cell.border = p_border
+            cell.alignment = CENTER
+
+    note_row = pend_start + len(PENDING_DEFAULT_CODES) + 2
+    note_cell = ws.cell(row=note_row, column=1, value=PENDING_LEGEND_TEXT)
+    note_cell.font = Font(name='Arial', size=9, italic=True, color='4B5563')
+    ws.oddFooter.left.text = PENDING_LEGEND_TEXT
+
     ws.column_dimensions['A'].width = 18
     for c in range(2, 2 + len(agents)):
         ws.column_dimensions[get_column_letter(c)].width = 8
 
-def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None):
+def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None, pending_demands=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     month_title_fill = PatternFill(start_color="D0E1FD", end_color="D0E1FD", fill_type="solid")
@@ -692,13 +1006,20 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                 date_cell.fill = PatternFill(start_color="F3F0FF", end_color="F3F0FF", fill_type="solid")
                 date_cell.font = Font(name='Arial', size=10, bold=False, color='5F3DC4')
 
+            pending_map = pending_demands or {}
             pres = 0.0
             for a in agents:
-                matin_raw = str(dr.get(f"{a}_RawMatin", dr.get(f"{a}_Matin", "")) or "").strip()
-                aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", dr.get(f"{a}_AprèsMidi", "")) or "").strip()
-                if not is_slot_absent(matin_raw, absence_rules=absence_rules, dt=dr['Date']):
+                matin_code = str(dr.get(f"{a}_Matin", "") or "").strip()
+                apres_code = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
+                matin_raw = str(dr.get(f"{a}_RawMatin", matin_code) or "").strip()
+                aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", apres_code) or "").strip()
+                p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+                p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+                eff_matin_raw = p_m if _can_override_with_pending(matin_code, p_m) else matin_raw
+                eff_aprem_raw = p_a if _can_override_with_pending(apres_code, p_a) else aprem_raw
+                if not is_slot_absent(eff_matin_raw, absence_rules=absence_rules, dt=dr['Date']):
                     pres += 0.5
-                if not is_slot_absent(aprem_raw, absence_rules=absence_rules, dt=dr['Date']):
+                if not is_slot_absent(eff_aprem_raw, absence_rules=absence_rules, dt=dr['Date']):
                     pres += 0.5
 
             pres_cell = ws.cell(row=r, column=pres_col, value=int(pres) if pres == int(pres) else f"{pres:.1f}" if pres > 0 else 0)
@@ -711,25 +1032,14 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                 pres_cell.fill = PatternFill(start_color="FFC1CC", end_color="FFC1CC", fill_type="solid")
 
             for i, a in enumerate(agents):
-                matin = dr.get(f"{a}_Matin", "")
-                après_midi = dr.get(f"{a}_AprèsMidi", "")
-
-                if matin == après_midi and matin != "":
-                    code = matin
-                elif matin == "" and après_midi.startswith("1/2 "):
-                    code = après_midi
-                elif après_midi == "" and matin.startswith("1/2 "):
-                    code = matin
-                elif matin.startswith("1/2 ") and après_midi.startswith("1/2 "):
-                    code = f"{matin}\n{après_midi}"
-                elif matin != "" and après_midi == "":
-                    code = f"1/2 {matin}"
-                elif matin == "" and après_midi != "":
-                    code = f"1/2 {après_midi}"
-                elif matin != après_midi and matin != "" and après_midi != "":
-                    code = f"{matin}\n{après_midi}"
-                else:
-                    code = ""
+                matin = str(dr.get(f"{a}_Matin", "") or "").strip()
+                après_midi = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
+                raw_p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+                raw_p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+                p_m = raw_p_m if _can_override_with_pending(matin, raw_p_m) else ""
+                p_a = raw_p_a if _can_override_with_pending(après_midi, raw_p_a) else ""
+                eff_matin = "" if p_m else matin
+                eff_aprem = "" if p_a else après_midi
 
                 col_idx = sc + 1 + i
                 cell_obj = ws.cell(row=r, column=col_idx)
@@ -737,21 +1047,67 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                 cell_obj.alignment = WRAP_ALIGNMENT
                 cell_obj.font = BOLD_FONT
 
-                if code:
-                    code_str = str(code).strip()
-                    cell_obj.value = code_str
-                    if "\n" in code_str:
-                        cell_obj.fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
-                        cell_obj.font = Font(name='Arial', size=10, bold=True, color="FFFFFF")
+                if not p_m and not p_a:
+                    if eff_matin == eff_aprem and eff_matin != "":
+                        code = eff_matin
+                    elif eff_matin == "" and eff_aprem.startswith("1/2 "):
+                        code = eff_aprem
+                    elif eff_aprem == "" and eff_matin.startswith("1/2 "):
+                        code = eff_matin
+                    elif eff_matin.startswith("1/2 ") and eff_aprem.startswith("1/2 "):
+                        code = f"{eff_matin}\n{eff_aprem}"
+                    elif eff_matin != "" and eff_aprem == "":
+                        code = f"1/2 {eff_matin}"
+                    elif eff_matin == "" and eff_aprem != "":
+                        code = f"1/2 {eff_aprem}"
+                    elif eff_matin != eff_aprem and eff_matin != "" and eff_aprem != "":
+                        code = f"{eff_matin}\n{eff_aprem}"
                     else:
-                        col = FLASHY_PALETTE.get(code_str, FLASHY_PALETTE["DEFAULT"])
-                        cell_obj.fill = PatternFill(start_color=col, end_color=col, fill_type="solid")
-                        if code_str in DARK_BACKGROUNDS:
-                            cell_obj.font = BOLD_WHITE_FONT
+                        code = ""
+
+                    if code:
+                        code_str = str(code).strip()
+                        cell_obj.value = code_str
+                        if "\n" in code_str:
+                            cell_obj.fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
+                            cell_obj.font = Font(name='Arial', size=10, bold=True, color="FFFFFF")
                         else:
-                            cell_obj.font = BOLD_FONT
+                            col = FLASHY_PALETTE.get(code_str, FLASHY_PALETTE["DEFAULT"])
+                            cell_obj.fill = PatternFill(start_color=col, end_color=col, fill_type="solid")
+                            if code_str in DARK_BACKGROUNDS:
+                                cell_obj.font = BOLD_WHITE_FONT
+                            else:
+                                cell_obj.font = BOLD_FONT
+                    else:
+                        cell_obj.value = ""
+                elif not eff_matin and not eff_aprem:
+                    if p_m == p_a and p_m != "":
+                        code_str = f"{p_m} ?"
+                        primary = p_m
+                    elif p_m != "" and p_a == "":
+                        code_str = f"{p_m} ?" if p_m.startswith("1/2 ") else f"1/2 {p_m} ?"
+                        primary = p_m
+                    elif p_a != "" and p_m == "":
+                        code_str = f"{p_a} ?" if p_a.startswith("1/2 ") else f"1/2 {p_a} ?"
+                        primary = p_a
+                    else:
+                        code_str = f"{p_m} ?\n{p_a} ?"
+                        primary = p_m
+                    cell_obj.value = code_str
+                    p_fill, p_font, p_border = _get_pending_style(primary)
+                    cell_obj.fill = p_fill
+                    cell_obj.font = p_font
+                    cell_obj.border = p_border
                 else:
-                    cell_obj.value = ""
+                    left_lbl = eff_matin if eff_matin else f"{p_m} ?"
+                    right_lbl = eff_aprem if eff_aprem else f"{p_a} ?"
+                    cell_obj.value = f"{left_lbl}\n{right_lbl}"
+                    val_code = eff_matin or eff_aprem
+                    pend_code = p_m or p_a
+                    col = FLASHY_PALETTE.get(val_code, FLASHY_PALETTE["DEFAULT"])
+                    cell_obj.fill = PatternFill(start_color=col, end_color=col, fill_type="solid")
+                    cell_obj.font = BOLD_WHITE_FONT if val_code in DARK_BACKGROUNDS else BOLD_FONT
+                    cell_obj.border = _get_pending_style(pend_code)[2]
 
             ws.row_dimensions[r].height = row_height
 
@@ -776,8 +1132,13 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
     ws.page_margins.bottom = 0.3
     if 2 in group_start_rows:
         ws.row_breaks.append(Break(id=group_start_rows[2] - 1))
+    ws.oddFooter.left.text = PENDING_LEGEND_TEXT
+    if group_start_rows:
+        legend_row = ws.max_row + 2
+        legend_cell = ws.cell(row=legend_row, column=1, value=PENDING_LEGEND_TEXT)
+        legend_cell.font = Font(name='Arial', size=9, italic=True, color='4B5563')
 
-def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None):
+def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None, pending_demands=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     if vacances_list is None:
@@ -788,7 +1149,14 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
     # Feuille 1 : Planning partagé linéaire annuel (enrichi)
     ws_linear = wb.active
     ws_linear.title = "Planning_partage"
-    create_linear_planning(ws_linear, df, agents, vacances_list, absence_rules=absence_rules)
+    create_linear_planning(
+        ws_linear,
+        df,
+        agents,
+        vacances_list,
+        absence_rules=absence_rules,
+        pending_demands=pending_demands,
+    )
 
     # Feuille 2 : Planning trimestriel officiel
     ws_trimestriel = wb.create_sheet("Planning_trimestriel")
@@ -817,11 +1185,20 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
             max_days = max(max_days, len(mdata))
         current_row += max_days + 5
 
-    apply_formatting_and_present(ws_trimestriel, df, agents, block_start_cols, group_start_rows, vacances_list, absence_rules=absence_rules)
+    apply_formatting_and_present(
+        ws_trimestriel,
+        df,
+        agents,
+        block_start_cols,
+        group_start_rows,
+        vacances_list,
+        absence_rules=absence_rules,
+        pending_demands=pending_demands,
+    )
 
     # Feuille 3 : Synthèse annuelle
     ws_syn = wb.create_sheet("Synthese_annuelle")
-    create_synthesis(ws_syn, df, agents, 1)
+    create_synthesis(ws_syn, df, agents, 1, pending_demands=pending_demands)
 
     # Définir la feuille trimestrielle comme onglet actif par défaut
     wb.active = ws_trimestriel
@@ -845,13 +1222,28 @@ def main():
 
         vacances_list = load_vacances_from_grist()
         absence_rules = load_absence_rules_from_grist()
+        pending_demands = load_pending_demands_from_grist()
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         versioned_file = os.path.join(ARCHIVES_DIR, f"Planning_partage_{timestamp}.xlsx")
         latest_file = os.path.join(OUTPUT_DIR, EXPORT_FILENAME)
 
-        create_planning_partage_final(df, agents, versioned_file, vacances_list, absence_rules=absence_rules)
-        create_planning_partage_final(df, agents, latest_file, vacances_list, absence_rules=absence_rules)
+        create_planning_partage_final(
+            df,
+            agents,
+            versioned_file,
+            vacances_list,
+            absence_rules=absence_rules,
+            pending_demands=pending_demands,
+        )
+        create_planning_partage_final(
+            df,
+            agents,
+            latest_file,
+            vacances_list,
+            absence_rules=absence_rules,
+            pending_demands=pending_demands,
+        )
 
         print("\nTraitement achevé sans erreur.")
         print(f"Fichier de travail : {latest_file}")
