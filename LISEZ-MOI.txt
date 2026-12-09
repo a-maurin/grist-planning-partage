@@ -13,6 +13,7 @@ Si Windows affiche l'écran « Windows a protégé votre ordinateur » (SmartScr
 3. Renseigner votre clé API Grist personnelle
 Au premier lancement, une fenêtre vous invite à vérifier l'adresse Grist et l'identifiant du document, puis à coller votre clé API Grist personnelle.
 Cliquez sur le bouton « Ouvrir mon profil Grist dans le navigateur » pour récupérer votre clé dans la rubrique « Clé API » de votre profil.
-Si vous utilisez un poste partagé, décochez l'option « Mémoriser ma clé API sur ce poste » avant de valider.
+Lorsque la case « Mémoriser ma clé API sur ce poste » est cochée, votre clé est chiffrée via le coffre utilisateur Windows (DPAPI) dans votre profil personnel.
+Si vous utilisez un poste partagé, décochez cette option avant de valider afin qu'aucune clé ne soit enregistrée sur le poste.
 
 Aux lancements suivants, le classeur Excel du planning partagé est généré à côté du programme (ou dans votre Bureau / Documents si le dossier est en lecture seule) et s'ouvre automatiquement dans Excel.

@@ -15,7 +15,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pandas', 'numpy', 'scipy', 'matplotlib', 'PIL', 'pytest'],
+    excludes=[
+        'pandas', 'numpy', 'scipy', 'matplotlib', 'PIL', 'pytest',
+        'cryptography', 'OpenSSL', 'cffi', '_cffi_backend',
+        'unittest', 'pydoc', 'doctest', 'sqlite3', 'xmlrpc', 'distutils',
+    ],
     noarchive=False,
     optimize=0,
 )

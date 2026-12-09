@@ -14,6 +14,8 @@ dépose le classeur Excel à côté de l'exécutable et l'ouvre directement.
 import os
 import sys
 import json
+import base64
+import ctypes
 import shutil
 import threading
 import time
@@ -34,6 +36,7 @@ from export_planning_partage import (
     load_data_from_grist,
     load_vacances_from_grist,
     load_absence_rules_from_grist,
+    load_pending_demands_from_grist,
     create_planning_partage_final,
     GristAuthError,
 )
@@ -44,11 +47,93 @@ from config import (
     EXPORT_FILENAME,
     GRIST_API_URL,
     SERVICE_NOM,
+    normaliser_grist_api_url,
 )
 
 DEFAULT_GRIST_URL = GRIST_API_URL or "https://grist.exemple.fr/api"
 DEFAULT_FILENAME = EXPORT_FILENAME
+CRYPTPROTECT_UI_FORBIDDEN = 0x1
 REQUEST_TIMEOUT = 20
+
+
+class _DATA_BLOB(ctypes.Structure):
+    """Structure Windows DATA_BLOB pour les appels DPAPI."""
+
+    _fields_ = [
+        ("cbData", ctypes.c_uint32),
+        ("pbData", ctypes.POINTER(ctypes.c_char)),
+    ]
+
+
+def _get_dpapi_dlls():
+    """Retourne les bibliothèques Windows crypt32 et kernel32 pour DPAPI."""
+    if sys.platform != "win32":
+        raise RuntimeError("DPAPI n'est disponible que sous Windows.")
+    return ctypes.windll.crypt32, ctypes.windll.kernel32
+
+
+def dpapi_protect(secret_text):
+    """Chiffre une chaîne via Windows DPAPI (CryptProtectData) et retourne du base64."""
+    crypt32, kernel32 = _get_dpapi_dlls()
+    raw_bytes = str(secret_text).encode("utf-8")
+    buf_in = ctypes.create_string_buffer(raw_bytes, len(raw_bytes))
+    blob_in = _DATA_BLOB(len(raw_bytes), ctypes.cast(buf_in, ctypes.POINTER(ctypes.c_char)))
+    blob_out = _DATA_BLOB()
+
+    if not crypt32.CryptProtectData(
+        ctypes.byref(blob_in),
+        None,
+        None,
+        None,
+        None,
+        CRYPTPROTECT_UI_FORBIDDEN,
+        ctypes.byref(blob_out),
+    ):
+        raise OSError("Échec du chiffrement DPAPI (CryptProtectData).")
+
+    try:
+        protected_bytes = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        return base64.b64encode(protected_bytes).decode("ascii")
+    finally:
+        if blob_out.pbData:
+            kernel32.LocalFree(blob_out.pbData)
+
+
+def dpapi_unprotect(encoded_b64):
+    """Déchiffre une chaîne base64 protégée par Windows DPAPI (CryptUnprotectData)."""
+    crypt32, kernel32 = _get_dpapi_dlls()
+    protected_bytes = base64.b64decode(str(encoded_b64).encode("ascii"))
+    buf_in = ctypes.create_string_buffer(protected_bytes, len(protected_bytes))
+    blob_in = _DATA_BLOB(len(protected_bytes), ctypes.cast(buf_in, ctypes.POINTER(ctypes.c_char)))
+    blob_out = _DATA_BLOB()
+
+    if not crypt32.CryptUnprotectData(
+        ctypes.byref(blob_in),
+        None,
+        None,
+        None,
+        None,
+        CRYPTPROTECT_UI_FORBIDDEN,
+        ctypes.byref(blob_out),
+    ):
+        raise OSError("Échec du déchiffrement DPAPI (CryptUnprotectData).")
+
+    try:
+        plain_bytes = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        return plain_bytes.decode("utf-8")
+    finally:
+        if blob_out.pbData:
+            kernel32.LocalFree(blob_out.pbData)
+
+
+def _get_default_grist_url():
+    """Résout dynamiquement l'URL de l'API Grist."""
+    return normaliser_grist_api_url(os.environ.get("GRIST_API_URL") or DEFAULT_GRIST_URL)
+
+
+def _get_active_doc_id():
+    """Résout dynamiquement l'identifiant du document Grist."""
+    return str(os.environ.get("GRIST_DOC_ID") or DOC_ID).strip()
 
 
 def log_error_to_file(error_text):
@@ -185,13 +270,20 @@ def get_config_file_path():
 
 
 def load_stored_credentials():
-    """Lit les identifiants stockés dans la session de l'utilisateur."""
+    """Lit les identifiants stockés dans la session de l'utilisateur (DPAPI ou clair historique)."""
     path = get_config_file_path()
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            url = data.get("api_url", DEFAULT_GRIST_URL)
+            url = data.get("api_url") or _get_default_grist_url()
+            saved_doc_id = str(data.get("doc_id") or "").strip()
+            if saved_doc_id and saved_doc_id != DOC_ID_PLACEHOLDER and not os.environ.get("GRIST_DOC_ID"):
+                os.environ["GRIST_DOC_ID"] = saved_doc_id
+            if data.get("api_key_dpapi"):
+                key = dpapi_unprotect(data["api_key_dpapi"])
+                if key:
+                    return url.rstrip("/"), key.strip()
             key = data.get("api_key")
             if key:
                 return url.rstrip("/"), key.strip()
@@ -200,15 +292,23 @@ def load_stored_credentials():
     return None, None
 
 
-def save_stored_credentials(api_url, api_key, user_info=None):
-    """Enregistre les identifiants dans la session de l'utilisateur."""
+def save_stored_credentials(api_url, api_key, user_info=None, doc_id=None):
+    """Enregistre les identifiants dans la session de l'utilisateur (chiffrés DPAPI sous Windows)."""
     path = get_config_file_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    clean_key = api_key.strip()
     payload = {
         "api_url": api_url.rstrip("/"),
-        "api_key": api_key.strip(),
         "updated_at": datetime.datetime.now().isoformat()
     }
+    if sys.platform == "win32":
+        payload["api_key_dpapi"] = dpapi_protect(clean_key)
+        payload["api_key_protection"] = "dpapi"
+    else:
+        payload["api_key"] = clean_key
+    clean_doc_id = str(doc_id or "").strip()
+    if clean_doc_id and clean_doc_id != DOC_ID_PLACEHOLDER:
+        payload["doc_id"] = clean_doc_id
     if user_info:
         payload["user_name"] = user_info.get("name", "")
         payload["user_email"] = user_info.get("email", "")
@@ -365,7 +465,7 @@ def prompt_credentials_dialog(parent=None, initial_message=""):
     link_frame.pack(fill=tk.X, pady=(0, 10))
 
     def open_grist_profile():
-        base_url = (url_entry.get().strip() or DEFAULT_GRIST_URL).rstrip("/")
+        base_url = (_get_default_grist_url() if not url_entry.get().strip() else normaliser_grist_api_url(url_entry.get().strip())).rstrip("/")
         webbrowser.open(base_url.removesuffix("/api") + "/profile")
 
     btn_link = ttk.Button(
@@ -381,12 +481,13 @@ def prompt_credentials_dialog(parent=None, initial_message=""):
 
     ttk.Label(cfg_frame, text="URL de l'API Grist :", font=("Arial", 9, "bold")).pack(anchor=tk.W, pady=(0, 3))
     url_entry = ttk.Entry(cfg_frame, width=58)
-    url_entry.insert(0, DEFAULT_GRIST_URL)
+    url_entry.insert(0, _get_default_grist_url())
     url_entry.pack(fill=tk.X, pady=(0, 6))
 
     ttk.Label(cfg_frame, text="Identifiant du document Grist (DOC_ID) :", font=("Arial", 9, "bold")).pack(anchor=tk.W, pady=(0, 3))
     doc_entry = ttk.Entry(cfg_frame, width=58)
-    doc_entry.insert(0, "" if DOC_ID == DOC_ID_PLACEHOLDER else DOC_ID)
+    active_doc_id = _get_active_doc_id()
+    doc_entry.insert(0, "" if active_doc_id == DOC_ID_PLACEHOLDER else active_doc_id)
     doc_entry.pack(fill=tk.X)
 
     # Champ de saisie de la clé
@@ -426,8 +527,8 @@ def prompt_credentials_dialog(parent=None, initial_message=""):
     btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
 
     def on_validate():
-        entered_url = (url_entry.get().strip() or DEFAULT_GRIST_URL).rstrip("/")
-        entered_doc = doc_entry.get().strip() or DOC_ID
+        entered_url = normaliser_grist_api_url(url_entry.get().strip() or _get_default_grist_url())
+        entered_doc = doc_entry.get().strip() or _get_active_doc_id()
         entered_key = key_entry.get().strip()
         if not entered_key:
             status_label.config(text="Veuillez coller votre clé d'API.", foreground="red")
@@ -444,14 +545,15 @@ def prompt_credentials_dialog(parent=None, initial_message=""):
             user_name = info_or_err.get("name", "Agent")
             user_email = info_or_err.get("email", "")
             if remember_var.get():
-                save_stored_credentials(entered_url, entered_key, info_or_err)
-                memo_msg = "Votre clé a été mémorisée dans votre profil Windows."
+                save_stored_credentials(entered_url, entered_key, info_or_err, doc_id=entered_doc)
+                memo_msg = "Votre clé a été mémorisée de manière protégée dans votre profil Windows."
             else:
                 memo_msg = "Votre clé ne sera pas enregistrée sur ce poste."
             result["api_url"] = entered_url
             result["api_key"] = entered_key
             result["doc_id"] = entered_doc
             os.environ["GRIST_DOC_ID"] = entered_doc
+            os.environ["GRIST_API_URL"] = entered_url
             messagebox.showinfo(
                 "Accès validé",
                 f"Bienvenue {user_name} ({user_email}).\n\n"
@@ -510,6 +612,7 @@ def extract_and_generate_with_progress(parent, api_url, api_key, archive_file):
         "agents": None,
         "vacances_list": None,
         "absence_rules": None,
+        "pending_demands": None,
         "error": None,
     }
 
@@ -530,10 +633,12 @@ def extract_and_generate_with_progress(parent, api_url, api_key, archive_file):
             df, agents = load_data_from_grist(api_url, api_key)
             vacances_list = load_vacances_from_grist(api_url, api_key)
             absence_rules = load_absence_rules_from_grist(api_url, api_key)
+            pending_demands = load_pending_demands_from_grist(api_url, api_key)
             worker_result["df"] = df
             worker_result["agents"] = agents
             worker_result["vacances_list"] = vacances_list
             worker_result["absence_rules"] = absence_rules
+            worker_result["pending_demands"] = pending_demands
         except Exception as e:
             worker_result["error"] = e
 
@@ -551,6 +656,7 @@ def extract_and_generate_with_progress(parent, api_url, api_key, archive_file):
     agents = worker_result["agents"]
     vacances_list = worker_result["vacances_list"]
     absence_rules = worker_result["absence_rules"]
+    pending_demands = worker_result["pending_demands"]
     if is_empty_data(df):
         progress.close()
         return df, agents
@@ -565,6 +671,7 @@ def extract_and_generate_with_progress(parent, api_url, api_key, archive_file):
                 archive_file,
                 vacances_list=vacances_list,
                 absence_rules=absence_rules,
+                pending_demands=pending_demands,
             )
         except Exception as e:
             worker_result["error"] = e
@@ -617,7 +724,7 @@ def _run_export(root):
         except requests.exceptions.Timeout:
             messagebox.showerror(
                 "Délai de connexion dépassé",
-                f"Le serveur Grist ({DEFAULT_GRIST_URL}) n'a pas répondu dans le délai imparti ({REQUEST_TIMEOUT} secondes).\n\n"
+                f"Le serveur Grist ({api_url}) n'a pas répondu dans le délai imparti ({REQUEST_TIMEOUT} secondes).\n\n"
                 "Veuillez vérifier votre connexion réseau, votre VPN ou le proxy d'entreprise puis relancer l'application.",
                 parent=root
             )
@@ -625,7 +732,7 @@ def _run_export(root):
         except requests.exceptions.SSLError as e:
             messagebox.showerror(
                 "Erreur de certificat sécurisé",
-                f"La vérification sécurisée (SSL/TLS) vers {DEFAULT_GRIST_URL} a échoué.\n\n"
+                f"La vérification sécurisée (SSL/TLS) vers {api_url} a échoué.\n\n"
                 "Si vous êtes sur le réseau de l'établissement, vérifiez le VPN ou signalez ce message au support informatique.\n\n"
                 f"Détail technique : {e}",
                 parent=root
@@ -634,7 +741,7 @@ def _run_export(root):
         except requests.exceptions.RequestException as e:
             messagebox.showerror(
                 "Erreur de connexion",
-                f"Impossible de contacter le serveur Grist ({DEFAULT_GRIST_URL}).\n\n"
+                f"Impossible de contacter le serveur Grist ({api_url}).\n\n"
                 "Veuillez vérifier votre connexion au réseau ou au VPN puis relancer l'application.\n\n"
                 f"Détail technique : {e}",
                 parent=root
