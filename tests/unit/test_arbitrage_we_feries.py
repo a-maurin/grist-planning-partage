@@ -550,3 +550,133 @@ def test_arbitrage_we_feries_mono_site_masque_ventilation_sites(tmp_path):
     assert "Site Sud" not in res["shortcutText"]
     assert res["summaryTitle"].endswith("validé(s)")
     assert res["cardSiteBadges"] == 0
+
+
+def test_arbitrage_we_pastille_deduplique_candidats_par_agent_chrome_headless(tmp_path):
+    """Vérifie que les pastilles WE/JF comptent les agents distincts (1 cand.) même avec plusieurs lignes ST/DT/JFT."""
+    from config import PLANNING_ANNEE
+
+    spec = generer_widget_arbitrage_conges(
+        agents_choices=["Alice MARTIN", "Bob DUPONT"],
+        sites_service=[],
+        annee=PLANNING_ANNEE,
+    )
+
+    def _ts(year, month, day):
+        return int(datetime.datetime(year, month, day, tzinfo=datetime.timezone.utc).timestamp())
+
+    ts_01 = _ts(PLANNING_ANNEE, 1, 1)  # Jour férié (JFT)
+    ts_02 = _ts(PLANNING_ANNEE, 1, 2)  # Samedi (ST)
+    ts_03 = _ts(PLANNING_ANNEE, 1, 3)  # Dimanche (DT)
+    ts_09 = _ts(PLANNING_ANNEE, 1, 9)  # Samedi (ST)
+    ts_10 = _ts(PLANNING_ANNEE, 1, 10)  # Dimanche (DT)
+
+    ea_empty = json.dumps({"AM": ["", ""], "BD": ["", ""]})
+    tables = {
+        "Acces_Gestionnaires": {"id": [1], "Nom": ["Gestionnaire"]},
+        "Agents": {
+            "id": [1, 2],
+            "Nom": ["Alice MARTIN", "Bob DUPONT"],
+            "Code": ["AM", "BD"],
+            "Email": ["alice.martin@exemple.fr", "bob.dupont@exemple.fr"],
+            "Brigade": ["", ""],
+            "Actif": [True, True],
+            "Est_Gestionnaire": [False, False],
+            "Ordre_Affichage": [1, 2],
+            "Quotite_Travail": ["100 %", "100 %"],
+            "Statut_Validation_Rythme": ["Validé", "Validé"],
+        },
+        "Demandes_Periodes": {
+            "id": [201, 202, 203, 204, 205],
+            "Agent": ["Alice MARTIN", "Alice MARTIN", "Alice MARTIN", "Bob DUPONT", "Bob DUPONT"],
+            "Code_Agent": ["AM", "AM", "AM", "BD", "BD"],
+            "Date_Debut": [ts_01, ts_02, ts_03, ts_09, ts_10],
+            "Date_Fin": [ts_01, ts_02, ts_03, ts_09, ts_10],
+            "Creneau": ["Journée entière"] * 5,
+            "Motif_Conge": [""] * 5,
+            "Activite_Libre": ["JFT", "ST", "DT", "ST", "DT"],
+            "Motif": ["JFT", "ST", "DT", "ST", "DT"],
+            "Type_Demande": ["WE / Férié"] * 5,
+            "Statut_Validation": ["En attente"] * 5,
+            "Annulation_Demandee": [False] * 5,
+            "Inclure_WE_Feries": [True] * 5,
+            "Commentaire": [""] * 5,
+            "Motif_Refus": [""] * 5,
+            "Date_de_saisie": [ts_01 - 86400] * 5,
+        },
+        "Planning": {
+            "id": [1, 2, 3, 4, 5],
+            "Date": [ts_01, ts_02, ts_03, ts_09, ts_10],
+            "Est_Ferie": [True, False, False, False, False],
+            "Etat_Agents": [ea_empty] * 5,
+        },
+        "Parametres": {
+            "id": [1, 2, 3],
+            "Cle": ["validation_conges_active", "seuil_effectif_global", "seuil_permanence_we"],
+            "Valeur": [0, 2, 2],
+        },
+        "Referentiel_Codes": {"id": [1], "Code": ["ST"], "Compte_Absent": [False]},
+        "Vacances_Scolaires": {"id": []},
+        "Evenements_Collectifs": {"id": []},
+        "Types_Evenements": {"id": []},
+        "Synthese": {
+            "id": [1, 2],
+            "Agent": ["Alice MARTIN", "Bob DUPONT"],
+            "Code_Agent": ["AM", "BD"],
+            "ST": [0, 0],
+            "DT": [0, 0],
+            "JFT": [0, 0],
+            "ASEN": [0, 0],
+            "ASIE": [0, 0],
+        },
+    }
+
+    mock_js = f"""
+    const __TABLES__ = {json.dumps(tables, ensure_ascii=False)};
+    window.grist = {{
+      ready: () => {{}},
+      onRecords: () => {{}},
+      docApi: {{
+        fetchTable: async (name) => JSON.parse(JSON.stringify(__TABLES__[name] || {{ id: [] }})),
+        applyUserActions: async () => ({{ retValues: [] }}),
+      }},
+    }};
+    """
+
+    test_js = """
+    (async () => {
+      await new Promise(r => setTimeout(r, 350));
+      const btn = document.getElementById("btnViewWeFeries");
+      if (btn && !btn.classList.contains("active")) {
+        btn.click();
+        await new Promise(r => setTimeout(r, 120));
+      }
+      const pills = Array.from(document.querySelectorAll("#shortcutsList button.shortcut-pill")).map(b => ({
+        text: b.textContent,
+        title: b.getAttribute("title") || "",
+      }));
+      const pre = document.createElement("pre");
+      pre.id = "TEST_RESULT";
+      pre.textContent = JSON.stringify({ pills });
+      document.body.appendChild(pre);
+    })();
+    """
+
+    dom = _run_widget_in_headless_chrome(tmp_path, spec, mock_js, test_js)
+    assert 'id="TEST_RESULT"' in dom
+    report = json.loads(dom.split('id="TEST_RESULT">')[1].split("</pre>")[0])
+
+    p_jan1 = next((p for p in report["pills"] if "01/01 – 03/01" in p["text"]), None)
+    p_jan9 = next((p for p in report["pills"] if "09/01 – 10/01" in p["text"]), None)
+    assert p_jan1 is not None, f"Pastille 01/01 – 03/01 introuvable: {report['pills']}"
+    assert p_jan9 is not None, f"Pastille 09/01 – 10/01 introuvable: {report['pills']}"
+
+    assert "1 cand." in p_jan1["text"]
+    assert "3 cand." not in p_jan1["text"]
+    assert "1 candidat(s) en attente (3 demande(s))" in p_jan1["title"]
+    assert "1 agent(s) positionné(s) (3 ligne(s))" in p_jan1["title"]
+
+    assert "1 cand." in p_jan9["text"]
+    assert "2 cand." not in p_jan9["text"]
+    assert "1 candidat(s) en attente (2 demande(s))" in p_jan9["title"]
+    assert "1 agent(s) positionné(s) (2 ligne(s))" in p_jan9["title"]

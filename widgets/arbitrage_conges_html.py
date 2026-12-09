@@ -2161,6 +2161,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       const label = prefix + (s === e ? formatShortDateFr(s) : (formatShortDateFr(s) + " – " + formatShortDateFr(e)));
       const pendingReqIds = new Set();
       const allReqIds = new Set();
+      const pendingAgentKeys = new Set();
+      const allAgentKeys = new Set();
+      const agentKeyOf = (r) => String((r && (r.codeAgent || r.agent)) || "").trim();
       let minVal = Infinity;
       let maxVal = 0;
       const maxBySite = {};
@@ -2175,9 +2178,27 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           if (sv > maxBySite[siteName]) maxBySite[siteName] = sv;
         }
         if (dm.weHasConflict) hasConflict = true;
-        for (const r of dm.dayWePending) { pendingReqIds.add(r.id); allReqIds.add(r.id); }
-        for (const r of dm.dayWeAnnul) { pendingReqIds.add(r.id); allReqIds.add(r.id); }
-        for (const r of dm.dayWeValidated) { allReqIds.add(r.id); }
+        for (const r of dm.dayWePending) {
+          pendingReqIds.add(r.id);
+          allReqIds.add(r.id);
+          const k = agentKeyOf(r);
+          if (k) { pendingAgentKeys.add(k); allAgentKeys.add(k); }
+        }
+        for (const r of dm.dayWeAnnul) {
+          pendingReqIds.add(r.id);
+          allReqIds.add(r.id);
+          const k = agentKeyOf(r);
+          if (k) { pendingAgentKeys.add(k); allAgentKeys.add(k); }
+        }
+        for (const r of dm.dayWeValidated) {
+          allReqIds.add(r.id);
+          const k = agentKeyOf(r);
+          if (k) allAgentKeys.add(k);
+        }
+        for (const a of (dm.weValidatedAgents || [])) {
+          const k = String((a && (a.code || a.nom)) || "").trim();
+          if (k) allAgentKeys.add(k);
+        }
       }
       if (minVal === Infinity) minVal = 0;
       const valSummary = minVal === maxVal
@@ -2195,6 +2216,8 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         days,
         reqCount: pendingReqIds.size,
         allReqCount: allReqIds.size,
+        candCount: pendingAgentKeys.size,
+        allCandCount: allAgentKeys.size,
         hasPending: pendingReqIds.size > 0,
         hasConflict,
         valSummary,
@@ -2397,8 +2420,10 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
             : ' <span class="shortcut-we-ok-dot">Sans conflit</span>';
         }
         const sitePart = sc.brigadeSummary ? (" · " + sc.brigadeSummary) : "";
-        const candTxt = sc.reqCount > 0 ? (" · " + sc.reqCount + " cand.") : "";
-        const tip = "Validés : " + sc.valSummary + (sc.brigadeSummary ? (" (" + sc.brigadeSummary + ")") : "") + " · " + sc.reqCount + " en attente · " + sc.allReqCount + " position(s) au total";
+        const candCount = Number(sc.candCount != null ? sc.candCount : (sc.reqCount || 0));
+        const allCandCount = Number(sc.allCandCount != null ? sc.allCandCount : (sc.allReqCount || 0));
+        const candTxt = candCount > 0 ? (" · " + candCount + " cand.") : "";
+        const tip = "Validés : " + sc.valSummary + (sc.brigadeSummary ? (" (" + sc.brigadeSummary + ")") : "") + " · " + candCount + " candidat(s) en attente (" + sc.reqCount + " demande(s)) · " + allCandCount + " agent(s) positionné(s) (" + sc.allReqCount + " ligne(s))";
         return '<button type="button" class="' + cls.join(" ") + '" data-jump="' + escapeHtml(sc.jumpIso) + '" data-scid="' + escapeHtml(sc.id) + '" title="' + escapeHtml(tip) + '">'
           + escapeHtml(sc.label)
           + ' <span class="shortcut-count">' + escapeHtml(sc.valSummary + sitePart + candTxt) + "</span>"
