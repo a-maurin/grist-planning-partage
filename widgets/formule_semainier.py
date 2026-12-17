@@ -332,12 +332,41 @@ for r in pl_rows:
         if d_deb <= dt <= d_fin:
             day_act_abs_ev.update(lbls)
 
+    pap_codes = set()
+    try:
+        raw_pap = getattr(r, "Agents_PAP", "")
+        if raw_pap:
+            pap_codes = {str(x).strip() for x in json.loads(raw_pap) if x}
+    except Exception:
+        pap_codes = set()
+    if not pap_codes:
+        try:
+            for pr in Permanences_PAP.lookupRecords(Date=dt):
+                c_pap = str(getattr(pr, "Code_Agent", "") or "").strip()
+                if c_pap:
+                    pap_codes.add(c_pap)
+        except Exception:
+            pass
+    is_pap = agent_code in pap_codes
+    _pap_abs_base = {
+        "REPOS", "JF", "RH", "RC", "REC", "RJOP", "RHN", "JSOL", "JOP",
+        "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "ASA", "MO", "CM", "CPAT", "ADOP", "TP", "TT_FLOT",
+    }
+    def _is_pap_bad(v):
+        nv = _norm_sem(str(v or "").replace("1/2", ""))
+        if not nv or nv in ("CASE VIDE", "CASE VIDE (PRESENCE NORMALE)"):
+            return False
+        return nv in _pap_abs_base or nv in act_abs_base or nv in day_act_abs_ev
+    is_pap_conflict = is_pap and (_is_pap_bad(m) or _is_pap_bad(am))
+
     day_info = {
         "date_str": f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}",
         "label": f"{days_abbr[iso_day - 1]} {dt.day} {months_abbr[dt.month]}",
         "day_num": dt.day,
         "is_today": (dt == today),
         "is_we": (iso_day >= 6 or bool(r.Est_Ferie)),
+        "is_pap": is_pap,
+        "is_pap_conflict": is_pap_conflict,
         "matin": m,
         "aprem": am,
         "comm_m": comm_m,
@@ -378,6 +407,9 @@ body { margin: 0; padding: 12px; font-family: -apple-system, BlinkMacSystemFont,
 .day-card:hover { box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
 .day-card.card-today { border: 2px solid #0284c7; box-shadow: 0 0 0 1px #0284c7; }
 .day-card.card-we { background: #f8fafc; }
+.day-card.card-pap { border-color: #20c997; background: #f4fdf9; }
+.pap-pill { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 700; background: #c3fae8; color: #087f5b; border: 1px solid #63e6be; }
+.pap-pill-conflict { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 700; background: #ffe8cc; color: #b45309; border: 1px solid #fd7e14; }
 .day-head { padding: 6px 4px; font-size: 11px; font-weight: 700; text-align: center; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; color: #334155; }
 .day-card.card-today .day-head { background: #e0f2fe; color: #0284c7; }
 .day-slots { padding: 6px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
@@ -538,7 +570,7 @@ function renderWeek(wNum) {{
   for (var i = 0; i < days.length; i++) {{
     var d = days[i];
     var card = document.createElement("div");
-    card.className = "day-card" + (d.is_today ? " card-today" : "") + (d.is_we ? " card-we" : "");
+    card.className = "day-card" + (d.is_today ? " card-today" : "") + (d.is_we ? " card-we" : "") + (d.is_pap ? " card-pap" : "");
 
     var head = document.createElement("div");
     head.className = "day-head";
@@ -548,6 +580,12 @@ function renderWeek(wNum) {{
       dot.style.color = "#0284c7";
       dot.textContent = " ●";
       head.appendChild(dot);
+    }}
+    if (d.is_pap) {{
+      var papEl = document.createElement("div");
+      papEl.className = d.is_pap_conflict ? "pap-pill-conflict" : "pap-pill";
+      papEl.textContent = d.is_pap_conflict ? "⚠ PAP / conflit" : "PAP";
+      head.appendChild(papEl);
     }}
     card.appendChild(head);
 

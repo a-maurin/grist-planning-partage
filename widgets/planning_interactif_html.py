@@ -472,6 +472,108 @@ html, body {
   background: var(--tile-fg, #0369a1);
   box-shadow: 0 0 0 2px var(--tile-bg, #e0f2fe);
 }
+.pi-pap-section {
+  background: #f4fdf9;
+  border: 1px solid #96f2d7;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.pi-pap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pi-pap-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #087f5b;
+}
+.pi-pap-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #c3fae8;
+  color: #087f5b;
+  border: 1px solid #63e6be;
+}
+.pi-pap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pi-pap-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #ffffff;
+  border: 1px solid #c3fae8;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.pi-pap-item.is-conflict {
+  background: #fff9db;
+  border-color: #fcc419;
+}
+.pi-pap-conflict {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #ffe8cc;
+  color: #b45309;
+  border: 1px solid #fd7e14;
+}
+.pi-pap-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pi-pap-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #20c997;
+  background: #e6fcf5;
+  color: #087f5b;
+}
+.pi-pap-btn:hover:not(:disabled) {
+  background: #c3fae8;
+}
+.pi-pap-btn.is-remove {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.pi-pap-btn.is-remove:hover:not(:disabled) {
+  background: #fee2e2;
+}
+.pi-pap-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pi-pap-warn {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #b45309;
+  background: #fff3bf;
+  border: 1px solid #ffd43b;
+  border-radius: 5px;
+  padding: 5px 8px;
+}
 .tile-label {
   min-width: 0;
   overflow: hidden;
@@ -1138,6 +1240,16 @@ def generer_widget_planning_interactif(agents_choices=None, sites_noms=None, ann
           <div id="existingDemandsList" class="pi-exist-list"></div>
         </section>
 
+        <section id="papManagerSection" class="pi-pap-section hidden">
+          <div class="pi-pap-head">
+            <h3 class="pi-pap-title">Prêts à partir (PAP) du jour</h3>
+            <span id="papCountBadge" class="pi-pap-count">0/2</span>
+          </div>
+          <div id="papDayList" class="pi-pap-list"></div>
+          <div id="papCurrentAgentActions" class="pi-pap-actions"></div>
+          <div id="papConflictWarn" class="pi-pap-warn hidden"></div>
+        </section>
+
         <section id="presenceExceptionnelleSection" class="pi-presence-section hidden">
           <div class="pi-presence-head">
             <span id="presenceExcepReason" class="pi-presence-reason"></span>
@@ -1382,6 +1494,8 @@ __COMMON_JS_HELPERS__
   let feriesMap = new Map(DEFAULT_FERIES_2027);
   let demandesRows = [];
   let eventsRows = [];
+  let papRows = [];
+  let papActionBusy = false;
   let includedEventDays = new Set();
   let typesMap = new Map((CFG.defaultTypesEvenements || []).map(t => [String(t.id), t.Nom]));
   let activeBrigade = "all";
@@ -1448,6 +1562,11 @@ __COMMON_JS_HELPERS__
   const agentDayEventsList = document.getElementById("agentDayEventsList");
   const existingDemandsTitle = document.getElementById("existingDemandsTitle");
   const existingDemandsList = document.getElementById("existingDemandsList");
+  const papManagerSection = document.getElementById("papManagerSection");
+  const papCountBadge = document.getElementById("papCountBadge");
+  const papDayList = document.getElementById("papDayList");
+  const papCurrentAgentActions = document.getElementById("papCurrentAgentActions");
+  const papConflictWarn = document.getElementById("papConflictWarn");
   const presenceExceptionnelleSection = document.getElementById("presenceExceptionnelleSection");
   const presenceExcepReason = document.getElementById("presenceExcepReason");
   const btnOpenPresenceExcep = document.getElementById("btnOpenPresenceExcep");
@@ -2665,6 +2784,114 @@ __COMMON_JS_HELPERS__
     }
   }
 
+  function getAgentPapConflictReasons(agentNom, isoDate, dayNum) {
+    const reasons = [];
+    if (!agentNom || !isoDate) return reasons;
+    const incompatibleSet = new Set([
+      "TT_FLOT", "1/2 TT_FLOT", "JOP", "1/2 JOP", "REPOS", "JF",
+      "RH", "1/2 RH", "RC", "1/2 RC", "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
+      "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
+      "RTT", "1/2 RTT", "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
+    ]);
+    for (const r of demandesRows) {
+      if (r.Agent !== agentNom || r.Statut_Validation === "Refusée" || r.Motif === "Case vide") continue;
+      const rDeb = toDayNum(r.Date_Debut);
+      if (rDeb === null) continue;
+      const rFin = toDayNum(r.Date_Fin) ?? rDeb;
+      if (dayNum < rDeb || dayNum > rFin) continue;
+      const mNorm = normalizeMotifCode(r.Motif);
+      if (incompatibleSet.has(mNorm) || (mNorm && CFG.absentCodes && CFG.absentCodes.includes(mNorm))) {
+        reasons.push(r.Motif + (r.Creneau && r.Creneau !== "Journée entière" ? " (" + r.Creneau + ")" : ""));
+      }
+    }
+    if (reasons.length === 0 && planningMount) {
+      const cells = planningMount.querySelectorAll('td.col-agent[data-date="' + isoDate + '"]');
+      for (const td of cells) {
+        if ((td.dataset.agent || "") === agentNom) {
+          const txt = stripAccentsUpper(td.textContent || "");
+          for (const code of incompatibleSet) {
+            if (txt.includes(code)) {
+              reasons.push(code);
+              break;
+            }
+          }
+          break;
+        }
+      }
+    }
+    return reasons;
+  }
+
+  function renderPapSection() {
+    if (!papManagerSection) return;
+    if (!Boolean(agentCtx.isManager)) {
+      papManagerSection.classList.add("hidden");
+      return;
+    }
+    const debIso = String(dateDebutInput.value || "").trim();
+    const debParsed = parseDate2027(debIso);
+    const debDay = (debParsed && !debParsed.error) ? toDayNum(debParsed.ts) : null;
+    if (debDay === null) {
+      papManagerSection.classList.add("hidden");
+      return;
+    }
+    papManagerSection.classList.remove("hidden");
+
+    const dayPapRows = papRows.filter(r => toDayNum(r.Date) === debDay);
+    if (papCountBadge) {
+      papCountBadge.textContent = dayPapRows.length + "/2";
+    }
+    if (papDayList) {
+      if (dayPapRows.length === 0) {
+        papDayList.innerHTML = '<div class="pi-exist-empty">Aucun agent désigné PAP pour cette journée.</div>';
+      } else {
+        papDayList.innerHTML = dayPapRows.map((pr) => {
+          const agNom = String(pr.Agent || pr.Code_Agent || "").trim();
+          const cReasons = getAgentPapConflictReasons(agNom, debIso, debDay);
+          const confHtml = cReasons.length > 0
+            ? '<span class="pi-pap-conflict" title="' + escapeHtml(cReasons.join(", ")) + '">⚠ PAP / conflit</span>'
+            : "";
+          return '<div class="pi-pap-item' + (cReasons.length > 0 ? " is-conflict" : "") + '">'
+            + '<span><strong>' + escapeHtml(agNom) + '</strong>' + confHtml + '</span>'
+            + '<button type="button" class="pi-pap-btn is-remove" data-pap-action="remove" data-pap-id="' + Number(pr.id) + '"' + (papActionBusy ? " disabled" : "") + '>Retirer</button>'
+            + '</div>';
+        }).join("");
+      }
+    }
+
+    const selAgent = getSelectedAgent();
+    if (papCurrentAgentActions) {
+      if (!selAgent) {
+        papCurrentAgentActions.innerHTML = '<span style="font-size:11.5px;color:#64748b;">Sélectionnez un agent pour le désigner PAP.</span>';
+        if (papConflictWarn) papConflictWarn.classList.add("hidden");
+      } else {
+        const existingForAgent = dayPapRows.find(r => String(r.Agent || "").trim() === selAgent);
+        if (existingForAgent) {
+          papCurrentAgentActions.innerHTML =
+            '<button type="button" class="pi-pap-btn is-remove" data-pap-action="remove-current" data-pap-id="' + Number(existingForAgent.id) + '"' + (papActionBusy ? " disabled" : "") + '>Retirer PAP (' + escapeHtml(selAgent) + ')</button>';
+          if (papConflictWarn) papConflictWarn.classList.add("hidden");
+        } else if (dayPapRows.length >= 2) {
+          papCurrentAgentActions.innerHTML =
+            '<button type="button" class="pi-pap-btn" disabled>Limite 2/2 atteinte</button>'
+            + '<span style="font-size:11px;color:#64748b;">Retirez un agent ci-dessus pour désigner ' + escapeHtml(selAgent) + '.</span>';
+          if (papConflictWarn) papConflictWarn.classList.add("hidden");
+        } else {
+          papCurrentAgentActions.innerHTML =
+            '<button type="button" class="pi-pap-btn" data-pap-action="add-current"' + (papActionBusy ? " disabled" : "") + '>Désigner PAP (' + escapeHtml(selAgent) + ')</button>';
+          const selConflicts = getAgentPapConflictReasons(selAgent, debIso, debDay);
+          if (papConflictWarn) {
+            if (selConflicts.length > 0) {
+              papConflictWarn.textContent = "⚠ PAP / conflit détecté pour " + selAgent + " : " + selConflicts.join(", ") + " (présence sur place requise toute la journée).";
+              papConflictWarn.classList.remove("hidden");
+            } else {
+              papConflictWarn.classList.add("hidden");
+            }
+          }
+        }
+      }
+    }
+  }
+
   function renderExistingDemands() {
     const agent = getSelectedAgent();
     const bounds = getSelectedPeriodBounds(dateDebutInput, dateFinInput);
@@ -2672,6 +2899,7 @@ __COMMON_JS_HELPERS__
       existingDemandsTitle.textContent = "Saisies enregistrées";
       existingDemandsList.innerHTML = '<div class="pi-exist-empty">Choisissez un agent et une date pour consulter les saisies existantes.</div>';
       renderPresenceExceptionnelleSection();
+      renderPapSection();
       return;
     }
     existingDemandsTitle.textContent = bounds.finDay > bounds.debDay
@@ -2684,6 +2912,7 @@ __COMMON_JS_HELPERS__
         ? '<div class="pi-exist-empty">Repos issu de votre rythme automatique (JOP / temps partiel) — aucune saisie manuelle à supprimer.</div>'
         : '<div class="pi-exist-empty">Aucune saisie personnelle enregistrée sur cette période.</div>';
       renderPresenceExceptionnelleSection();
+      renderPapSection();
       return;
     }
     existingDemandsList.innerHTML = items.map((r) => {
@@ -2763,6 +2992,7 @@ __COMMON_JS_HELPERS__
       );
     }).join("");
     renderPresenceExceptionnelleSection();
+    renderPapSection();
   }
 
   function startEditDemand(row) {
@@ -2930,6 +3160,7 @@ __COMMON_JS_HELPERS__
       );
     }).join("");
     renderPresenceExceptionnelleSection();
+    renderPapSection();
   }
 
   async function inspectDemandesForEventJoin(agent, evDeb, evFin, evCreneau) {
@@ -3279,6 +3510,7 @@ __COMMON_JS_HELPERS__
     confirmBanner.classList.add("hidden");
     renderAgentDayEvents();
     renderExistingDemands();
+    renderPapSection();
     updateFormConditionalUI();
 
     setDrawerOpenState(true);
@@ -3334,6 +3566,7 @@ __COMMON_JS_HELPERS__
     confirmBanner.classList.add("hidden");
     renderAgentDayEvents();
     renderExistingDemands();
+    renderPapSection();
     updateFormConditionalUI();
 
     setDrawerOpenState(true);
@@ -3478,6 +3711,18 @@ __COMMON_JS_HELPERS__
         renderExistingEvents();
       } else if (drawerMode === "agent" && saisieDrawer.classList.contains("open")) {
         renderAgentDayEvents();
+      }
+    } catch (e) {
+      // Conservation du cache courant si la lecture est restreinte
+    }
+  }
+
+  async function refreshPapCache() {
+    try {
+      const rawPap = await grist.docApi.fetchTable("Permanences_PAP");
+      papRows = tableToRows(rawPap);
+      if (drawerMode === "agent" && saisieDrawer.classList.contains("open")) {
+        renderPapSection();
       }
     } catch (e) {
       // Conservation du cache courant si la lecture est restreinte
@@ -4157,6 +4402,104 @@ __COMMON_JS_HELPERS__
     cancelEditEvent();
     showError(null);
   });
+
+  if (papManagerSection) {
+    papManagerSection.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-pap-action]");
+      if (!btn || papActionBusy || !Boolean(agentCtx.isManager)) return;
+      const action = btn.dataset.papAction;
+      const debIso = String(dateDebutInput.value || "").trim();
+      const debParsed = parseDate2027(debIso);
+      const debDay = (debParsed && !debParsed.error) ? toDayNum(debParsed.ts) : null;
+      if (debDay === null) return;
+
+      papActionBusy = true;
+      btn.disabled = true;
+      showError(null);
+      try {
+        if (action === "add-current") {
+          const selAgent = getSelectedAgent();
+          if (!selAgent) return;
+          const dayPapRows = papRows.filter(r => toDayNum(r.Date) === debDay);
+          if (dayPapRows.length >= 2) {
+            showError("Limite atteinte : 2 agents PAP maximum par journée.");
+            return;
+          }
+          if (dayPapRows.some(r => String(r.Agent || "").trim() === selAgent)) {
+            showError(selAgent + " est déjà désigné PAP sur cette journée.");
+            return;
+          }
+          const agRow = (agentCtx.agentRows || []).find(a => a && a.Nom === selAgent);
+          const agCode = agRow && agRow.Code ? String(agRow.Code) : "";
+          const fields = {
+            Date: debParsed.ts,
+            Agent: selAgent,
+            Code_Agent: agCode,
+            Commentaire: "",
+            Designe_Par: agentCtx.connectedAgent || "",
+            Date_Saisie: Math.floor(Date.now() / 1000),
+          };
+          persistCurrentScrollAnchor({ lockForSubmit: true });
+          await grist.docApi.applyUserActions([["AddRecord", "Permanences_PAP", null, fields]]);
+          await Promise.all([refreshPapCache(), refreshPlanningTable()]);
+          pendingSubmitScrollAnchor = null;
+          if (refreshTimerId) clearTimeout(refreshTimerId);
+          refreshTimerId = setTimeout(() => {
+            refreshPapCache();
+            refreshPlanningTable();
+          }, 700);
+          if (confirmTitle) {
+            confirmTitle.textContent = "PAP désigné pour le " + debParsed.label + ".";
+          }
+          renderRecap({
+            agent: selAgent,
+            debutLabel: debParsed.label,
+            finLabel: null,
+            creneau: "Journée entière",
+            motifDisplay: "Prêt à partir (PAP)",
+            commentaire: "",
+            statut: "Désigné PAP",
+          });
+          confirmBanner.classList.remove("hidden");
+        } else if (action === "remove" || action === "remove-current") {
+          const papId = Number(btn.dataset.papId);
+          if (!papId) return;
+          const removedRow = papRows.find(r => Number(r.id) === papId);
+          const removedAgent = removedRow
+            ? String(removedRow.Agent || removedRow.Code_Agent || "").trim()
+            : (getSelectedAgent() || "-");
+          persistCurrentScrollAnchor({ lockForSubmit: true });
+          await grist.docApi.applyUserActions([["RemoveRecord", "Permanences_PAP", papId]]);
+          await Promise.all([refreshPapCache(), refreshPlanningTable()]);
+          pendingSubmitScrollAnchor = null;
+          if (refreshTimerId) clearTimeout(refreshTimerId);
+          refreshTimerId = setTimeout(() => {
+            refreshPapCache();
+            refreshPlanningTable();
+          }, 700);
+          if (confirmTitle) {
+            confirmTitle.textContent = "Désignation PAP retirée pour le " + debParsed.label + ".";
+          }
+          renderRecap({
+            agent: removedAgent || "-",
+            debutLabel: debParsed.label,
+            finLabel: null,
+            creneau: "Journée entière",
+            motifDisplay: "Prêt à partir (PAP)",
+            commentaire: "",
+            statut: "Retiré",
+          });
+          confirmBanner.classList.remove("hidden");
+        }
+      } catch (err) {
+        pendingSubmitScrollAnchor = null;
+        showError("Impossible de mettre à jour le PAP : " + formatGristError(err));
+      } finally {
+        papActionBusy = false;
+        renderPapSection();
+      }
+    });
+  }
 
   existingDemandsList.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("button[data-exist-action]");
@@ -4923,17 +5266,19 @@ __COMMON_JS_HELPERS__
       mountPlanningHtml(html);
       refreshDemandsCache();
       refreshEventsCache();
+      refreshPapCache();
     }
   });
 
   (async function init() {
-    const [ctx, feries, loadedTypes, loadedEvTypes, rawDem, rawEv, rawPlan] = await Promise.all([
+    const [ctx, feries, loadedTypes, loadedEvTypes, rawDem, rawEv, rawPap, rawPlan] = await Promise.all([
       loadAgentContext(CFG.fallbackAgents),
       loadFeries2027(),
       refreshTypesSelect(activiteSelect, "-- Sélectionnez une activité --", false, false),
       refreshTypesSelect(evTypeSelect, "-- Sélectionnez un type --", true, false),
       grist.docApi.fetchTable("Demandes_Periodes").catch(() => null),
       grist.docApi.fetchTable("Evenements_Collectifs").catch(() => null),
+      grist.docApi.fetchTable("Permanences_PAP").catch(() => null),
       grist.docApi.fetchTable("Planning_HTML").catch(() => null),
       loadPlanningYear(),
     ]);
@@ -4947,6 +5292,9 @@ __COMMON_JS_HELPERS__
     }
     if (rawEv) {
       eventsRows = tableToRows(rawEv);
+    }
+    if (rawPap) {
+      papRows = tableToRows(rawPap);
     }
     if (loadedTypes) {
       rebuildActiviteTilesFromSelect();

@@ -402,9 +402,27 @@ eff = $Effectifs_Presents if $Effectifs_Presents is not None else 0
 return f"⚠️ Permanence WE/JF (< {s_perm})" if eff < s_perm else ""
 """
 
+FORMULE_PLANNING_AGENTS_PAP = """import json
+if not $Date:
+    return "[]"
+codes = set()
+try:
+    for r in Permanences_PAP.lookupRecords(Date=$Date):
+        c = str(getattr(r, "Code_Agent", "") or "").strip()
+        if not c:
+            ag_nom = str(getattr(r, "Agent", "") or "").strip()
+            if ag_nom:
+                ag = Agents.lookupOne(Nom=ag_nom)
+                c = str(getattr(ag, "Code", "") or "").strip() if ag else ""
+        if c:
+            codes.add(c)
+except Exception:
+    pass
+return json.dumps(sorted(codes))"""
+
 FORMULE_HELPER_COMPTEURS = f"""import json
 code = $Code_Agent
-counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP", "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP")}}
+counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP", "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP", "PAP")}}
 if not code:
     return json.dumps(counts)
 
@@ -437,14 +455,53 @@ exact_map = {{
     "TP": "TP", "1/2 TP": "TP",
 }}
 
+abs_codes_pap = {{
+    "REPOS", "JF", "RH", "1/2 RH", "RC", "1/2 RC", "REC", "1/2 REC",
+    "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL", "JOP", "1/2 JOP",
+    "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA",
+    "FRAC", "1/2 FRAC", "CET", "RTT", "1/2 RTT",
+    "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP",
+    "TP", "1/2 TP",
+}}
+try:
+    for _rc in Referentiel_Codes.lookupRecords(Compte_Absent=True):
+        _c = " ".join(str(getattr(_rc, "Code", "") or "").upper().split())
+        if _c:
+            abs_codes_pap.add(_c)
+            abs_codes_pap.add(f"1/2 {{_c}}")
+except Exception:
+    pass
+
+def _is_pap_absent(v):
+    u = " ".join(str(v or "").upper().split())
+    if not u or u in ("CASE VIDE", "CASE VIDE (PRESENCE NORMALE)"):
+        return False
+    if u in abs_codes_pap:
+        return True
+    if "1/2" in u:
+        return " ".join(u.replace("1/2", "").split()) in abs_codes_pap
+    return False
+
 for p in {TABLE_PLANNING}.all:
     ea = json.loads(p.Etat_Agents) if p.Etat_Agents else {{}}
-    for val in ea.get(code, ("", "")):
+    slots = ea.get(code, ("", ""))
+    for val in slots:
         if not val:
             continue
         u = " ".join(str(val).upper().split())
         if u in exact_map:
             counts[exact_map[u]] += 0.5
+    pap_codes = []
+    try:
+        pap_raw = getattr(p, "Agents_PAP", "")
+        pap_codes = json.loads(pap_raw) if pap_raw else []
+    except Exception:
+        pap_codes = []
+    if code in pap_codes:
+        s0 = slots[0] if len(slots) > 0 else ""
+        s1 = slots[1] if len(slots) > 1 else ""
+        if not (_is_pap_absent(s0) and _is_pap_absent(s1)):
+            counts["PAP"] += 1.0
 
 return json.dumps({{k: (int(v) if v.is_integer() else v) for k, v in counts.items()}})"""
 
@@ -579,6 +636,7 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         ("Effectifs_Presents_Hors_Encadrants", "Agents présents hors encadrants (min demi-journée)", "Numeric", FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS),
         ("Effectifs_Par_Site", "Effectifs par site (JSON)", "Text", FORMULE_EFFECTIFS_PAR_SITE),
         ("Alerte_effectifs", "Alerte effectifs", "Text", FORMULE_ALERTE_EFFECTIFS),
+        ("Agents_PAP", "Agents PAP", "Text", FORMULE_PLANNING_AGENTS_PAP),
     ):
         _upsert_colonne(actions, cols_plan, TABLE_PLANNING, col_id, {
             "label": label,
@@ -598,7 +656,7 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
     for cle_compteur in (
         "ST", "DT", "JFT", "ASEN", "ASIE", "RC", "REC", "RJOP", "RHN", "JSOL",
         "TT_FLOT", "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP",
-        "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP",
+        "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP", "PAP",
     ):
         props_compteur = {
             "type": "Numeric",
@@ -607,6 +665,8 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         }
         if cle_compteur == "FRAC":
             props_compteur["label"] = "CA-FRAC"
+        elif cle_compteur == "PAP":
+            props_compteur["label"] = "PAP"
         _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, cle_compteur, props_compteur)
     _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, "Total_Conges", {
         "label": "Total congés",

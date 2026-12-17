@@ -224,6 +224,8 @@ html, body {
 .card-sujet .card-title, .card-sujet .card-big-num { color: var(--sujet-color); }
 .card-ast .card-title, .card-ast .card-big-num { color: var(--ast-color); }
 .card-tel .card-title, .card-tel .card-big-num { color: var(--tel-color); }
+.card-pap { background: #f4fdf9; border-color: #96f2d7; }
+.card-pap .card-title, .card-pap .card-big-num { color: #087f5b; }
 
 .submetrics-list {
   display: flex;
@@ -324,6 +326,7 @@ table.monthly-table tfoot tr {
 .hl-sujet { background: #dcfce7; color: var(--sujet-color); }
 .hl-ast { background: #fef3c7; color: var(--ast-color); }
 .hl-tel { background: #cffafe; color: var(--tel-color); }
+.hl-pap { background: #c3fae8; color: #087f5b; }
 
 .pending-list {
   display: flex;
@@ -549,6 +552,7 @@ async function loadAgentContext(fallbackAgents) {
     { key: "ASIE", label: "ASIE", hl: "hl-ast" },
     { key: "TT_FLOT", label: "TT_FLOT", hl: "hl-tel" },
     { key: "FORM", label: "FORM", hl: "hl-tel" },
+    { key: "PAP", label: "PAP", hl: "hl-pap" },
   ];
 
   const MOIS_NOMS = [
@@ -587,6 +591,7 @@ async function loadAgentContext(fallbackAgents) {
     enabledCodes: new Set(ALL_CODE_KEYS),
     planRows: [],
     demRows: [],
+    papRows: [],
     agentList: [],
   };
 
@@ -675,6 +680,31 @@ async function loadAgentContext(fallbackAgents) {
         if (key && Object.prototype.hasOwnProperty.call(months[mIdx], key)) {
           months[mIdx][key] += 0.5;
           totals[key] += 0.5;
+        }
+      }
+      let isPapDay = false;
+      if (p.Agents_PAP) {
+        try {
+          const papArr = typeof p.Agents_PAP === "string" ? JSON.parse(p.Agents_PAP) : p.Agents_PAP;
+          if (Array.isArray(papArr) && papArr.includes(agCode)) isPapDay = true;
+        } catch (e) {}
+      } else if (state.papRows.length > 0) {
+        isPapDay = state.papRows.some(pr => toDayNum(pr.Date) === dn && (pr.Code_Agent === agCode || pr.Agent === agentNom));
+      }
+      if (isPapDay) {
+        const isSlotAbs = (v) => {
+          const u = String(v || "").toUpperCase().replace(/\s+/g, " ").trim();
+          if (!u) return false;
+          const clean = u.replace("1/2 ", "").trim();
+          return [
+            "REPOS", "JF", "RH", "RC", "REC", "RJOP", "RHN", "JSOL", "JOP",
+            "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT",
+            "ASA", "MO", "CM", "CPAT", "ADOP", "TP",
+          ].includes(clean);
+        };
+        if (!(isSlotAbs(slots[0]) && isSlotAbs(slots[1]))) {
+          months[mIdx].PAP += 1;
+          totals.PAP += 1;
         }
       }
     }
@@ -772,6 +802,7 @@ async function loadAgentContext(fallbackAgents) {
       ASIE: num("ASIE"),
       TT_FLOT: num("TT_FLOT"),
       FORM: num("FORM"),
+      PAP: num("PAP"),
     };
   }
 
@@ -881,6 +912,13 @@ async function loadAgentContext(fallbackAgents) {
           { key: "FORM", label: "Formation (FORM)", val: vals.FORM },
         ],
       },
+      {
+        cls: "card-pap",
+        title: "Permanences Prêt à partir (PAP)",
+        items: [
+          { key: "PAP", label: "Prêt à partir (PAP)", val: vals.PAP },
+        ],
+      },
     ];
 
     const renderedCards = [];
@@ -982,12 +1020,13 @@ async function loadAgentContext(fallbackAgents) {
 
   async function init() {
     try {
-      const [agentCtx, rawSyn, rawPlan, rawDem, rawParamsSyn] = await Promise.all([
+      const [agentCtx, rawSyn, rawPlan, rawDem, rawParamsSyn, rawPap] = await Promise.all([
         loadAgentContext(CFG.fallbackAgents),
         grist.docApi.fetchTable(CFG.syntheseTable).catch(() => null),
         grist.docApi.fetchTable(CFG.planningTable).catch(() => null),
         grist.docApi.fetchTable("Demandes_Periodes").catch(() => null),
         grist.docApi.fetchTable("Parametres_Synthese").catch(() => null),
+        grist.docApi.fetchTable("Permanences_PAP").catch(() => null),
       ]);
 
       const synRows = rawSyn ? tableToRows(rawSyn) : [];
@@ -995,6 +1034,7 @@ async function loadAgentContext(fallbackAgents) {
       state.enabledCodes = buildEnabledCodes(paramSynRows);
       state.planRows = rawPlan ? tableToRows(rawPlan) : [];
       state.demRows = rawDem ? tableToRows(rawDem) : [];
+      state.papRows = rawPap ? tableToRows(rawPap) : [];
       state.year = detectYear(state.planRows, state.demRows);
 
       state.agentsByName = new Map();

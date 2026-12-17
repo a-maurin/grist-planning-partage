@@ -51,6 +51,7 @@ TABLES_BRUTES_A_MASQUER = frozenset({
     "Jours_Feries",
     "Vacances_Scolaires",
     "Planning_HTML",
+    "Permanences_PAP",
 })
 
 

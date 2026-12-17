@@ -44,11 +44,12 @@ def _eval_synthese(agents, synthese_rows, planning_rows=None, parametres_synthes
 
 
 def test_formule_synthese_syntaxe_python_et_anti_waf():
-    """Vérifie que le code Python compile sans erreur et ne contient aucun chevron < brut (anti-WAF)."""
+    """Vérifie que le code Python compile sans erreur et ne contient aucun motif WAF interdit."""
     indented = "\n".join("    " + line for line in FORMULE_SYNTHESE_HTML.splitlines())
     tree = ast.parse("def _grist_formula():\n" + indented)
     assert tree is not None
-    assert "<" not in FORMULE_SYNTHESE_HTML
+    for motif_interdit in ("<", "getattr(", "<!DOCTYPE", "<!--", "<script"):
+        assert motif_interdit not in FORMULE_SYNTHESE_HTML, f"Motif interdit trouvé : {motif_interdit}"
 
 
 def test_formule_synthese_conformite_dompurify_et_neutralite_template():
@@ -144,8 +145,36 @@ def test_synthese_template_base64_neutre_et_sans_btsa():
     assert "btsa" not in tpl.lower()
     for terme_interne in ("SD21", "Dijon", "Montbard", "2027", "Synthese_2027", "Planning_2027"):
         assert terme_interne not in tpl
-    for col_id in ("d-caex", "d-cama", "d-frac", "d-cet", "d-rtt", "d-rec", "d-rjop", "d-rhn", "d-jsol", "d-mo", "d-cm", "d-cpat", "d-adop", "d-ttflot"):
+    for col_id in ("d-caex", "d-cama", "d-frac", "d-cet", "d-rtt", "d-rec", "d-rjop", "d-rhn", "d-jsol", "d-mo", "d-cm", "d-cpat", "d-adop", "d-ttflot", "d-pap", "d-total-pap"):
         assert col_id in tpl
+
+
+def test_formule_synthese_colonne_pap_complete():
+    """Vérifie la présence de PAP dans l'en-tête, le corps, le pied de tableau et le tiroir latéral."""
+    agents = [
+        SimpleNamespace(
+            Nom="Alice DUPONT", Code="ADU", Initiales="AD", Brigade="Site Nord",
+            Quotite_Travail="100 %", Ordre_Affichage=1, Actif=True,
+            Rythme_Actif="5 jours", Jour_JOP_Actif="", Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+        ),
+    ]
+    syn = [
+        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=2, PAP=1),
+    ]
+    params_on = [SimpleNamespace(Code="PAP", Afficher_Synthese=True)]
+    html_on = _eval_synthese(agents, syn, parametres_synthese=params_on)
+    assert 'class="grp-pap"' in html_on
+    assert 'title="Prêt à partir (PAP)"' in html_on
+    assert 'class="val-highlight hl-pap">1</span>' in html_on
+    assert 'data-col-key="PAP" data-hl-cls="hl-pap"' in html_on
+    assert 'id="d-pap"' in html_on
+    assert 'id="d-total-pap"' in html_on
+    assert '&quot;PAP&quot;: 1.0' in html_on
+
+    params_off = [SimpleNamespace(Code="PAP", Afficher_Synthese=False)]
+    html_off = _eval_synthese(agents, syn, parametres_synthese=params_off)
+    assert 'title="Prêt à partir (PAP)"' not in html_off
+    assert 'data-col-key="PAP"' not in html_off
 
 
 def _toutes_formules_grist_depot():
@@ -169,6 +198,7 @@ def _toutes_formules_grist_depot():
         "FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS": cc.FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS,
         "FORMULE_EFFECTIFS_PAR_SITE": cc.FORMULE_EFFECTIFS_PAR_SITE,
         "FORMULE_ALERTE_EFFECTIFS": cc.FORMULE_ALERTE_EFFECTIFS,
+        "FORMULE_PLANNING_AGENTS_PAP": cc.FORMULE_PLANNING_AGENTS_PAP,
         "FORMULE_OPERATIONS": cc.FORMULE_OPERATIONS,
         "FORMULE_STATUT_VALIDATION": cc.FORMULE_STATUT_VALIDATION,
         "FORMULE_TYPE_DEMANDE": cc.FORMULE_TYPE_DEMANDE,

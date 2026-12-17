@@ -636,19 +636,20 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     res1 = dp.deployer_planning(doc_id="DOC_TEST_VIERGE", annee=2027, skip_acl=False)
     assert res1["doc_id"] == "DOC_TEST_VIERGE"
     assert "Table1" not in server.tables
-    assert len(cpp.TABLES_METIER) == 13
+    assert len(cpp.TABLES_METIER) == 14
+    assert "Permanences_PAP" in cpp.TABLES_METIER
     assert set(cpp.TABLES_METIER).issubset(set(server.tables.keys()))
     assert len(server.tables["Planning"]["records"]) == 365
     assert len(server.tables["Jours_Feries"]["records"]) == 11
     assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
-    assert len(server.tables["Parametres_Synthese"]["records"]) == 25
+    assert len(server.tables["Parametres_Synthese"]["records"]) == 26
     ps_by_code = {
         r["fields"]["Code"]: r["fields"]["Afficher_Synthese"]
         for r in server.tables["Parametres_Synthese"]["records"]
     }
     for code_conf in ("MO", "CM", "CPAT", "ADOP"):
         assert ps_by_code[code_conf] is False
-    for code_vis in ("CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "TT_FLOT", "FORM"):
+    for code_vis in ("CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "TT_FLOT", "FORM", "PAP"):
         assert ps_by_code[code_vis] is True
     assert len(server.meta["_grist_Pages"]) == 18
     assert os.path.isfile(res1["acl"]["sauvegarde"])

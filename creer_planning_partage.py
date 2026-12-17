@@ -6,8 +6,8 @@ Création et peuplement initial idempotent du classeur Grist « Planning partag�
 
 Ce script réalise les opérations suivantes :
 1. Recherche ou création de l'espace de travail et du document Grist si DOC_ID n'est pas fourni ;
-2. Création des 13 tables métier (dont Planning, Synthese et Parametres_Synthese, sans millésime figé dans le schéma) ;
-3. Suppression de Table1 uniquement après vérification de la présence des 13 tables métier ;
+2. Création des 14 tables métier (dont Planning, Synthese, Parametres_Synthese et Permanences_PAP, sans millésime figé dans le schéma) ;
+3. Suppression de Table1 uniquement après vérification de la présence des 14 tables métier ;
 4. Peuplement idempotent des référentiels (Parametres, Referentiel_Codes, Types_Evenements,
    Jours_Feries calculés pour PLANNING_ANNEE, Vacances_Scolaires Zones A/B/C, 365/366 dates,
    lignes témoins, agents initiaux et données de démonstration optionnelles).
@@ -55,6 +55,7 @@ TABLES_METIER = (
     "Planning_HTML",
     "Acces_Gestionnaires",
     "Parametres_Synthese",
+    "Permanences_PAP",
 )
 
 PARAMETRES_SYNTHESE_DEFAULTS = [
@@ -83,6 +84,7 @@ PARAMETRES_SYNTHESE_DEFAULTS = [
     ("ASIE", "Astreinte technique", "Astreintes", 23),
     ("TT_FLOT", "Télétravail Flottant", "Télétravail et formation", 24),
     ("FORM", "Formation reçue", "Télétravail et formation", 25),
+    ("PAP", "Prêt à partir (PAP)", "Permanences PAP", 26),
 ]
 
 PARAMETRES_SYNTHESE_DEFAULT_FALSE = {"MO", "CM", "CPAT", "ADOP"}
@@ -409,6 +411,7 @@ def _definitions_tables_initiales():
                 {"id": "Effectifs_Presents_Hors_Encadrants", "fields": {"label": "Agents présents hors encadrants (min demi-journée)", "type": "Numeric", "untieColIdFromLabel": True}},
                 {"id": "Effectifs_Par_Site", "fields": {"label": "Effectifs par site (JSON)", "type": "Text"}},
                 {"id": "Alerte_effectifs", "fields": {"label": "Alerte effectifs", "type": "Text"}},
+                {"id": "Agents_PAP", "fields": {"label": "Agents PAP", "type": "Text", "untieColIdFromLabel": True}},
             ],
         },
         {
@@ -444,6 +447,7 @@ def _definitions_tables_initiales():
                 {"id": "ASIE", "fields": {"label": "ASIE", "type": "Numeric"}},
                 {"id": "TT_FLOT", "fields": {"label": "Télétravail Flottant", "type": "Numeric"}},
                 {"id": "FORM", "fields": {"label": "FORM", "type": "Numeric"}},
+                {"id": "PAP", "fields": {"label": "PAP", "type": "Numeric", "untieColIdFromLabel": True}},
                 {"id": "Brigade", "fields": {"label": "Implantation", "type": "Text"}},
                 {"id": "Quotite", "fields": {"label": "Quotité", "type": "Text"}},
                 {"id": "Option_TT", "fields": {"label": "Rythme", "type": "Text"}},
@@ -606,6 +610,17 @@ def _definitions_tables_initiales():
                     },
                 },
                 {"id": "Ordre", "fields": {"label": "Ordre", "type": "Int"}},
+            ],
+        },
+        {
+            "id": "Permanences_PAP",
+            "columns": [
+                {"id": "Date", "fields": {"label": "Date", "type": "Date", "untieColIdFromLabel": True, "widgetOptions": date_opts}},
+                {"id": "Agent", "fields": {"label": "Agent", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Code_Agent", "fields": {"label": "Code agent", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Commentaire", "fields": {"label": "Commentaire", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Designe_Par", "fields": {"label": "Désigné par", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Date_Saisie", "fields": {"label": "Date de saisie", "type": "DateTime:Europe/Paris", "untieColIdFromLabel": True}},
             ],
         },
     ]

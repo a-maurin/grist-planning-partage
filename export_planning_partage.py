@@ -150,6 +150,7 @@ FLASHY_PALETTE = {
     "ADOP": "D32F2F",
     "TP": "64748B",       # Gris bleuté (temps partiel)
     "1/2 TP": "64748B",
+    "PAP": "E6FCF5",      # Vert pastel PAP
     "DEFAULT": "FFFFFF"
 }
 
@@ -189,6 +190,8 @@ PENDING_OVERRIDABLE_REST_CODES = {"REPOS", "RH", "JF"}
 
 PENDING_GREEN_FILL = PatternFill(start_color="E8F5E9", end_color="E8F5E9", fill_type="solid")
 PENDING_OTHER_FILL = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+PAP_FILL = PatternFill(start_color="E6FCF5", end_color="E6FCF5", fill_type="solid")
+PAP_FONT = Font(name='Arial', size=9, bold=True, color='087F5B')
 PENDING_GREEN_FONT = Font(name='Arial', size=9, italic=True, color='1B5E20')
 PENDING_OTHER_FONT = Font(name='Arial', size=9, italic=True, color='374151')
 PENDING_GREEN_BORDER = Border(
@@ -737,7 +740,44 @@ def load_pending_demands_from_grist(
         return {}
 
 
-def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
+def load_pap_from_grist(api_url=None, api_key=None):
+    """Charge les désignations Permanences_PAP depuis Grist avec repli silencieux si la table est absente."""
+    try:
+        if not api_url or not api_key:
+            api_url, api_key = get_grist_credentials()
+        headers = {"Authorization": f"Bearer {api_key}"}
+        resp = requests.get(
+            f"{api_url}/docs/{DOC_ID}/tables/Permanences_PAP/records",
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return set()
+        pap_set = set()
+        for r in resp.json().get("records", []):
+            f = r.get("fields", {})
+            dt_val = _parse_pending_date(f.get("Date"))
+            if dt_val is None:
+                continue
+            ag_nom = str(f.get("Agent") or "").strip()
+            ag_code = str(f.get("Code_Agent") or "").strip()
+            if ag_nom:
+                pap_set.add((dt_val, ag_nom))
+            if ag_code:
+                pap_set.add((dt_val, ag_code))
+        return pap_set
+    except Exception:
+        return set()
+
+
+def _is_agent_pap(cur_d, agent_name, pap_assignments):
+    if not pap_assignments or cur_d is None:
+        return False
+    ag = str(agent_name or "").strip()
+    return (cur_d, ag) in pap_assignments or (cur_d, agent_name) in pap_assignments
+
+
+def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None, pap_assignments=None):
     """Génère la feuille Planning_partage enrichie (en-têtes 2 niveaux, volets figés, nuancier flashy et mise en page A3 R/V)."""
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
@@ -864,6 +904,7 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
         for i, a in enumerate(agents):
             matin_code = str(dr.get(f"{a}_Matin", "")).strip()
             apres_code = str(dr.get(f"{a}_AprèsMidi", "")).strip()
+            is_pap = _is_agent_pap(cur_d, a, pap_assignments)
 
             c_m = ws.cell(row=r, column=4 + i * 2)
             c_m.alignment = CENTER
@@ -875,16 +916,25 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
                 c_m.font = p_font
                 c_m.border = p_border
             elif matin_code:
-                c_m.value = format_planning_cell_display(matin_code)
+                disp_m = format_planning_cell_display(matin_code)
+                c_m.value = f"{disp_m} (PAP)" if is_pap else disp_m
                 c_m.border = THIN_BORDER
-                col_m = FLASHY_PALETTE.get(matin_code, "FFFFFF")
-                c_m.fill = PatternFill(start_color=col_m, end_color=col_m, fill_type="solid")
-                c_m.font = BOLD_WHITE_FONT if matin_code in DARK_BACKGROUNDS else BOLD_FONT
+                if is_pap and not is_slot_absent(matin_code, absence_rules, cur_d):
+                    c_m.fill = PAP_FILL
+                    c_m.font = PAP_FONT
+                else:
+                    col_m = FLASHY_PALETTE.get(matin_code, "FFFFFF")
+                    c_m.fill = PatternFill(start_color=col_m, end_color=col_m, fill_type="solid")
+                    c_m.font = BOLD_WHITE_FONT if matin_code in DARK_BACKGROUNDS else BOLD_FONT
             else:
-                c_m.value = ""
+                c_m.value = "PAP" if is_pap else ""
                 c_m.border = THIN_BORDER
-                c_m.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
-                c_m.font = REGULAR_FONT
+                if is_pap:
+                    c_m.fill = PAP_FILL
+                    c_m.font = PAP_FONT
+                else:
+                    c_m.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+                    c_m.font = REGULAR_FONT
 
             c_a = ws.cell(row=r, column=4 + i * 2 + 1)
             c_a.alignment = CENTER
@@ -896,16 +946,25 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
                 c_a.font = p_font
                 c_a.border = p_border
             elif apres_code:
-                c_a.value = format_planning_cell_display(apres_code)
+                disp_a = format_planning_cell_display(apres_code)
+                c_a.value = f"{disp_a} (PAP)" if is_pap else disp_a
                 c_a.border = THIN_BORDER
-                col_a = FLASHY_PALETTE.get(apres_code, "FFFFFF")
-                c_a.fill = PatternFill(start_color=col_a, end_color=col_a, fill_type="solid")
-                c_a.font = BOLD_WHITE_FONT if apres_code in DARK_BACKGROUNDS else BOLD_FONT
+                if is_pap and not is_slot_absent(apres_code, absence_rules, cur_d):
+                    c_a.fill = PAP_FILL
+                    c_a.font = PAP_FONT
+                else:
+                    col_a = FLASHY_PALETTE.get(apres_code, "FFFFFF")
+                    c_a.fill = PatternFill(start_color=col_a, end_color=col_a, fill_type="solid")
+                    c_a.font = BOLD_WHITE_FONT if apres_code in DARK_BACKGROUNDS else BOLD_FONT
             else:
-                c_a.value = ""
+                c_a.value = "PAP" if is_pap else ""
                 c_a.border = THIN_BORDER
-                c_a.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
-                c_a.font = REGULAR_FONT
+                if is_pap:
+                    c_a.fill = PAP_FILL
+                    c_a.font = PAP_FONT
+                else:
+                    c_a.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+                    c_a.font = REGULAR_FONT
 
         ws.row_dimensions[r].height = 22
 
@@ -915,15 +974,15 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
 
     ws.oddFooter.left.text = PENDING_LEGEND_TEXT
 
-def calculate_totals(df, agents, pending_demands=None):
+def calculate_totals(df, agents, pending_demands=None, pap_assignments=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
-    types = list(VALID_DAY_CODES)
+    types = list(VALID_DAY_CODES) + ["PAP"]
     tot = {a: {t: 0 for t in types} for a in agents}
     pending_map = pending_demands or {}
 
     for day in df:
-        cur_d = _parse_pending_date(day.get("Date")) if pending_map else None
+        cur_d = _parse_pending_date(day.get("Date")) if (pending_map or pap_assignments) else None
         for a in agents:
             raw_m = str(day.get(f"{a}_Matin", "") or "").strip()
             raw_a = str(day.get(f"{a}_AprèsMidi", "") or "").strip()
@@ -935,6 +994,10 @@ def calculate_totals(df, agents, pending_demands=None):
             else:
                 matin = raw_m
                 après_midi = raw_a
+
+            if _is_agent_pap(cur_d, a, pap_assignments):
+                if not (is_slot_absent(matin, dt=cur_d) and is_slot_absent(après_midi, dt=cur_d)):
+                    tot[a]["PAP"] += 1
 
             if matin == après_midi and matin != "" and not matin.startswith("1/2 "):
                 if matin in tot[a]:
@@ -1011,16 +1074,16 @@ def calculate_pending_totals(df, agents, pending_demands=None, codes=PENDING_DEF
     return ptot
 
 
-def create_synthesis(ws, df, agents, start_row, pending_demands=None):
+def create_synthesis(ws, df, agents, start_row, pending_demands=None, pap_assignments=None):
     types = [
-        "ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "JF", "Repos",
+        "ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "PAP", "JF", "Repos",
         "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC",
         "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
         "TT_FLOT", "1/2 TT_FLOT",
         "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
         "RTT", "1/2 RTT", "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
     ]
-    totals = calculate_totals(df, agents, pending_demands=pending_demands)
+    totals = calculate_totals(df, agents, pending_demands=pending_demands, pap_assignments=pap_assignments)
     pending_totals = calculate_pending_totals(df, agents, pending_demands=pending_demands)
     ws.cell(row=start_row, column=1, value="Type de jour").font = BOLD_FONT
     ws.cell(row=start_row + 1, column=1, value="Libellé").font = BOLD_FONT
@@ -1066,7 +1129,7 @@ def create_synthesis(ws, df, agents, start_row, pending_demands=None):
     for c in range(2, 2 + len(agents)):
         ws.column_dimensions[get_column_letter(c)].width = 8
 
-def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
+def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None, pap_assignments=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     month_title_fill = PatternFill(start_color="D0E1FD", end_color="D0E1FD", fill_type="solid")
@@ -1148,6 +1211,7 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                 cell_obj.border = THIN_BORDER
                 cell_obj.alignment = WRAP_ALIGNMENT
                 cell_obj.font = BOLD_FONT
+                is_pap = _is_agent_pap(cur_d, a, pap_assignments)
 
                 if not p_m and not p_a:
                     if eff_matin == eff_aprem and eff_matin != "":
@@ -1169,10 +1233,14 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
 
                     if code:
                         code_str = str(code).strip()
-                        cell_obj.value = format_planning_cell_display(code_str)
+                        disp_str = format_planning_cell_display(code_str)
+                        cell_obj.value = f"{disp_str}\nPAP" if is_pap else disp_str
                         if "\n" in code_str:
                             cell_obj.fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
                             cell_obj.font = Font(name='Arial', size=10, bold=True, color="FFFFFF")
+                        elif is_pap and not (is_slot_absent(eff_matin, absence_rules, cur_d) or is_slot_absent(eff_aprem, absence_rules, cur_d)):
+                            cell_obj.fill = PAP_FILL
+                            cell_obj.font = PAP_FONT
                         else:
                             col = FLASHY_PALETTE.get(code_str, FLASHY_PALETTE["DEFAULT"])
                             cell_obj.fill = PatternFill(start_color=col, end_color=col, fill_type="solid")
@@ -1181,7 +1249,12 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                             else:
                                 cell_obj.font = BOLD_FONT
                     else:
-                        cell_obj.value = ""
+                        if is_pap:
+                            cell_obj.value = "PAP"
+                            cell_obj.fill = PAP_FILL
+                            cell_obj.font = PAP_FONT
+                        else:
+                            cell_obj.value = ""
                 elif not eff_matin and not eff_aprem:
                     if p_m == p_a and p_m != "":
                         code_str = f"{p_m} ?"
@@ -1240,7 +1313,7 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
         legend_cell = ws.cell(row=legend_row, column=1, value=PENDING_LEGEND_TEXT)
         legend_cell.font = Font(name='Arial', size=9, italic=True, color='4B5563')
 
-def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
+def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None, pap_assignments=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     if vacances_list is None:
@@ -1260,6 +1333,7 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
         pending_demands=pending_demands,
         encadrants=encadrants,
         seuils=seuils,
+        pap_assignments=pap_assignments,
     )
 
     # Feuille 2 : Planning trimestriel officiel
@@ -1300,11 +1374,12 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
         pending_demands=pending_demands,
         encadrants=encadrants,
         seuils=seuils,
+        pap_assignments=pap_assignments,
     )
 
     # Feuille 3 : Synthèse annuelle
     ws_syn = wb.create_sheet("Synthese_annuelle")
-    create_synthesis(ws_syn, df, agents, 1, pending_demands=pending_demands)
+    create_synthesis(ws_syn, df, agents, 1, pending_demands=pending_demands, pap_assignments=pap_assignments)
 
     # Définir la feuille trimestrielle comme onglet actif par défaut
     wb.active = ws_trimestriel
@@ -1332,6 +1407,7 @@ def main():
         agents_meta = load_agents_from_grist()
         encadrants = {a["name"] for a in agents_meta if a.get("est_encadrant")} | {a["id"] for a in agents_meta if a.get("est_encadrant")}
         seuils = load_seuils_from_grist()
+        pap_assignments = load_pap_from_grist()
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         versioned_file = os.path.join(ARCHIVES_DIR, f"Planning_partage_{timestamp}.xlsx")
@@ -1346,6 +1422,7 @@ def main():
             pending_demands=pending_demands,
             encadrants=encadrants,
             seuils=seuils,
+            pap_assignments=pap_assignments,
         )
         create_planning_partage_final(
             df,
@@ -1356,6 +1433,7 @@ def main():
             pending_demands=pending_demands,
             encadrants=encadrants,
             seuils=seuils,
+            pap_assignments=pap_assignments,
         )
 
         print("\nTraitement achevé sans erreur.")

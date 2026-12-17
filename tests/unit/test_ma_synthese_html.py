@@ -30,6 +30,13 @@ def test_ma_synthese_structure_et_tables_intemporelles():
     assert 'id="pendingCard"' in spec["_html"]
     assert 'id="btnPrint"' in spec["_html"]
     assert "showAllCols" not in combined
+    assert 'fetchTable("Permanences_PAP")' in spec["_js"]
+    assert '{ key: "PAP", label: "PAP", hl: "hl-pap" }' in spec["_js"]
+    m_cols = re.search(r"const MONTHLY_COLS = \[(.*?)\];", spec["_js"], re.DOTALL)
+    assert m_cols is not None
+    monthly_keys = re.findall(r'key:\s*"([A-Z0-9_]+)"', m_cols.group(1))
+    assert len(monthly_keys) == 26
+    assert "PAP" in monthly_keys
 
 
 def test_ma_synthese_syntaxe_js_valide(tmp_path):

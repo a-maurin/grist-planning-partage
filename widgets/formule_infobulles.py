@@ -387,6 +387,10 @@ body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "S
 .bc-am { background-color: #ffebee; color: #b71c1c; }
 .bc-tp { background-color: #f1f5f9; color: #334155; }
 .bc-df { background-color: #f1f3f5; color: #212529; }
+.cell-pap { background-color: #e6fcf5 !important; box-shadow: inset 3px 0 0 #20c997; }
+.cell-pap-conflict { background-color: #fff3bf !important; box-shadow: inset 3px 0 0 #e67700; }
+.pap-tag { display: inline-block; font-size: 9px; font-weight: 700; color: #087f5b; background: #c3fae8; border: 1px solid #63e6be; border-radius: 3px; padding: 0 4px; margin-bottom: 2px; line-height: 1.3; }
+.pap-tag-conflict { display: inline-block; font-size: 9px; font-weight: 700; color: #b45309; background: #ffe8cc; border: 1px solid #fd7e14; border-radius: 3px; padding: 0 4px; margin-bottom: 2px; line-height: 1.3; }
 .ev-vert { background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
 .ev-bleu { background-color: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
 .ev-orange { background-color: #ffedd5; color: #9a3412; border: 1px solid #fed7aa; }
@@ -530,6 +534,22 @@ for idx, r in enumerate(rows):
         ops_html = '<span class="smo">-</span>'
     html.append(f'<td class="col-ops" data-ops="1" data-date="{iso_date}">{ops_html}</td>')
 
+    pap_codes = set()
+    try:
+        raw_pap = getattr(r, "Agents_PAP", "")
+        if raw_pap:
+            pap_codes = {str(x).strip() for x in json.loads(raw_pap) if x}
+    except Exception:
+        pap_codes = set()
+    if not pap_codes:
+        try:
+            for pr in Permanences_PAP.lookupRecords(Date=dt):
+                c_pap = str(getattr(pr, "Code_Agent", "") or "").strip()
+                if c_pap:
+                    pap_codes.add(c_pap)
+        except Exception:
+            pass
+
     for a in agents:
         brig = str(a[2] or "").strip()
         slots = ea.get(a[0], ["", ""])
@@ -567,7 +587,27 @@ for idx, r in enumerate(rows):
             b_am = badge(am, is_full=False, title=comm_am, dt_ctx=dt) if am else '<span class="sm">-</span>'
             cell_content = f'<div class="split-cell">{b_m}{b_am}</div>'
 
-        html.append(f'<td class="col-agent" data-brigade="{brig}" data-date="{iso_date}" data-agent="{escape_text(a[1])}" data-agent-code="{escape_text(a[0])}">{cell_content}</td>')
+        is_pap = a[0] in pap_codes
+        td_classes = ["col-agent"]
+        pap_attrs = ""
+        if is_pap:
+            is_pap_conflict = (
+                _is_eff_abs(m)
+                or _is_eff_abs(am)
+                or _norm_eff(m) in ("TT_FLOT", "1/2 TT_FLOT")
+                or _norm_eff(am) in ("TT_FLOT", "1/2 TT_FLOT")
+            )
+            if is_pap_conflict:
+                td_classes.append("cell-pap-conflict")
+                pap_attrs = ' data-pap="1" data-pap-conflict="1"'
+                pap_badge = '<div class="pap-tag-conflict" title="Conflit PAP : agent en télétravail ou absent">⚠ PAP / conflit</div>'
+            else:
+                td_classes.append("cell-pap")
+                pap_attrs = ' data-pap="1"'
+                pap_badge = '<div class="pap-tag" title="Prêt à partir (PAP)">PAP</div>'
+            cell_content = pap_badge + cell_content
+
+        html.append(f'<td class="{" ".join(td_classes)}" data-brigade="{brig}" data-date="{iso_date}" data-agent="{escape_text(a[1])}" data-agent-code="{escape_text(a[0])}"{pap_attrs}>{cell_content}</td>')
 
     html.append('</tr>')
 
@@ -781,6 +821,23 @@ for r in pl_rows:
     teletravail = []
     absents_activite = []
     conges_repos = []
+    pap_items = []
+
+    pap_codes = set()
+    try:
+        raw_pap = getattr(r, "Agents_PAP", "")
+        if raw_pap:
+            pap_codes = {str(x).strip() for x in json.loads(raw_pap) if x}
+    except Exception:
+        pap_codes = set()
+    if not pap_codes:
+        try:
+            for pr in Permanences_PAP.lookupRecords(Date=dt):
+                c_pap = str(getattr(pr, "Code_Agent", "") or "").strip()
+                if c_pap:
+                    pap_codes.add(c_pap)
+        except Exception:
+            pass
 
     for code, nom in agents_map.items():
         slots = ea.get(code, ["", ""])
@@ -806,6 +863,11 @@ for r in pl_rows:
 
         cat_m = slot_cat(matin, day_act_abs)
         cat_a = slot_cat(aprem, day_act_abs)
+        is_pap = code in pap_codes
+        is_pap_conflict = is_pap and (cat_m != "pres" or cat_a != "pres")
+        if is_pap:
+            pap_items.append({"nom": nom, "code": code, "conflict": is_pap_conflict})
+        pap_suffix = " [⚠ PAP / conflit]" if is_pap_conflict else (" [PAP]" if is_pap else "")
         comm_full = comm_m if comm_m == comm_am else (f"Matin : {comm_m} | Après-midi : {comm_am}" if (comm_m and comm_am) else (comm_m or comm_am))
 
         if matin == aprem or cat_m == cat_a:
@@ -819,33 +881,33 @@ for r in pl_rows:
                 tag = f" [{aprem} (Après-midi)]"
 
             if cat_m == "tel":
-                teletravail.append((f"{nom}{tag}", comm_full))
+                teletravail.append((f"{nom}{tag}{pap_suffix}", comm_full))
             elif cat_m == "abs":
-                conges_repos.append((f"{nom}{tag}", comm_full))
+                conges_repos.append((f"{nom}{tag}{pap_suffix}", comm_full))
             elif cat_m == "act_abs":
-                absents_activite.append((f"{nom}{tag}", comm_full))
+                absents_activite.append((f"{nom}{tag}{pap_suffix}", comm_full))
             else:
-                presents.append((f"{nom}{tag}", comm_full))
+                presents.append((f"{nom}{tag}{pap_suffix}", comm_full))
         else:
             tag_m = f" [{matin}] (Matin)" if matin else " (Matin)"
             if cat_m == "tel":
-                teletravail.append((f"{nom}{tag_m}", comm_m))
+                teletravail.append((f"{nom}{tag_m}{pap_suffix}", comm_m))
             elif cat_m == "abs":
-                conges_repos.append((f"{nom}{tag_m}", comm_m))
+                conges_repos.append((f"{nom}{tag_m}{pap_suffix}", comm_m))
             elif cat_m == "act_abs":
-                absents_activite.append((f"{nom}{tag_m}", comm_m))
+                absents_activite.append((f"{nom}{tag_m}{pap_suffix}", comm_m))
             else:
-                presents.append((f"{nom}{tag_m}", comm_m))
+                presents.append((f"{nom}{tag_m}{pap_suffix}", comm_m))
 
             tag_a = f" [{aprem}] (Après-midi)" if aprem else " (Après-midi)"
             if cat_a == "tel":
-                teletravail.append((f"{nom}{tag_a}", comm_am))
+                teletravail.append((f"{nom}{tag_a}{pap_suffix}", comm_am))
             elif cat_a == "abs":
-                conges_repos.append((f"{nom}{tag_a}", comm_am))
+                conges_repos.append((f"{nom}{tag_a}{pap_suffix}", comm_am))
             elif cat_a == "act_abs":
-                absents_activite.append((f"{nom}{tag_a}", comm_am))
+                absents_activite.append((f"{nom}{tag_a}{pap_suffix}", comm_am))
             else:
-                presents.append((f"{nom}{tag_a}", comm_am))
+                presents.append((f"{nom}{tag_a}{pap_suffix}", comm_am))
 
     days_data[iso_date] = {
         "date": iso_date,
@@ -855,6 +917,7 @@ for r in pl_rows:
         "is_ferie": est_ferie,
         "op": op,
         "alerte_eff": alerte_eff,
+        "pap": pap_items,
         "presents": presents,
         "teletravail": teletravail,
         "absents_activite": absents_activite,
@@ -1024,6 +1087,16 @@ body {{
   background: #dcfce7;
   border: 1px solid #86efac;
   color: #166534;
+}}
+.kpi-pap {{
+  background: #e6fcf5;
+  border: 1px solid #20c997;
+  color: #087f5b;
+}}
+.kpi-pap-conflict {{
+  background: #fff3bf;
+  border: 1px solid #f59f00;
+  color: #b45309;
 }}
 .kpi-teletravail {{
   background: #cffafe;
@@ -1258,6 +1331,20 @@ function renderDay(isoStr) {{
     kc.className = "kpi-badge kpi-conges";
     kc.textContent = "🟣 Congés : " + d.conges_repos.length;
     kpiEl.appendChild(kc);
+
+    var papList = Array.isArray(d.pap) ? d.pap : [];
+    if (papList.length > 0) {{
+      var papConfCount = 0;
+      var papNoms = [];
+      for (var pi = 0; pi !== papList.length; pi++) {{
+        if (papList[pi].conflict) papConfCount += 1;
+        papNoms.push(papList[pi].nom + (papList[pi].conflict ? " (⚠ conflit)" : ""));
+      }}
+      var kpap = document.createElement("div");
+      kpap.className = "kpi-badge " + (papConfCount > 0 ? "kpi-pap-conflict" : "kpi-pap");
+      kpap.textContent = (papConfCount > 0 ? "⚠ PAP : " : "🟢 PAP : ") + papList.length + "/2 — " + papNoms.join(", ");
+      kpiEl.appendChild(kpap);
+    }}
   }}
 
   var gridEl = document.getElementById("columns-grid");

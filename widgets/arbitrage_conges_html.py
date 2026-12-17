@@ -1767,10 +1767,43 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       }
     }
 
-    // Détection des conflits avec opérations collectives
+    // Indexation des désignations PAP par date ISO
+    const papByIso = new Map();
+    for (const pr of tableToRows(tables.Permanences_PAP)) {
+      const pIso = gristDateToIso(pr.Date);
+      if (!pIso) continue;
+      let cPap = String(pr.Code_Agent || "").trim();
+      if (!cPap && pr.Agent && agentsByNom.has(pr.Agent)) {
+        cPap = String(agentsByNom.get(pr.Agent).Code || "").trim();
+      }
+      if (!cPap) continue;
+      if (!papByIso.has(pIso)) papByIso.set(pIso, new Set());
+      papByIso.get(pIso).add(cPap);
+    }
+    for (const [pIso, pRow] of planningByIso.entries()) {
+      const rawPap = pRow && pRow.Agents_PAP;
+      if (!rawPap) continue;
+      try {
+        const arr = typeof rawPap === "string" ? JSON.parse(rawPap) : rawPap;
+        if (Array.isArray(arr)) {
+          for (const cPap of arr) {
+            if (!cPap) continue;
+            if (!papByIso.has(pIso)) papByIso.set(pIso, new Set());
+            papByIso.get(pIso).add(String(cPap).trim());
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Détection des conflits avec opérations collectives et désignations PAP
     for (const r of allRequestsToArbitrate) {
+      r.papConflicts = [];
       const reqSlots = getSlotsForCreneau(r.creneau);
       for (const dayIso of r.coveredDays) {
+        const papSet = papByIso.get(dayIso);
+        if (papSet && r.codeAgent && papSet.has(r.codeAgent)) {
+          r.papConflicts.push({ dayIso });
+        }
         for (const ev of events) {
           if (dayIso < ev.debIso || dayIso > ev.finIso) continue;
           const mobilized = ev.toutLeService || ev.cibles.includes(r.agent) || ev.cibles.includes(r.codeAgent);
@@ -2705,6 +2738,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     for (const ev of req.eventConflicts) {
       conflictItems.push("Mobilisé sur « " + ev.label + " » le " + formatShortDateFr(ev.dayIso) + " (" + ev.creneau + ")");
     }
+    for (const pc of (req.papConflicts || [])) {
+      conflictItems.push("⚠ PAP / conflit le " + formatShortDateFr(pc.dayIso) + " : agent désigné Prêt à partir ce jour (prévoir un remplacement)");
+    }
     if (isWeReq && req.weContext) {
       if (req.weContext.astreintesOnWe.length > 0) {
         conflictItems.push("Astreinte déjà posée sur ce week-end : " + req.weContext.astreintesOnWe.join(", "));
@@ -2773,11 +2809,14 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         + '<div class="equity-row"><span class="equity-k">Sujétions assurées (2027)</span><span class="equity-v">' + escapeHtml(sujTxt) + "</span></div>"
         + "</div>";
 
+    const papBadgeHtml = (req.papConflicts && req.papConflicts.length > 0)
+      ? '<span class="we-warn-chip">⚠ PAP / conflit</span>'
+      : "";
     return '<div class="req-card' + (isPrimary ? " req-card-primary" : "") + '">'
       + '<div class="req-card-head">'
       + '<div class="req-agent-title"><span>' + escapeHtml(req.agent) + '</span>'
       + siteTagHtml
-      + rankHtml + "</div>"
+      + rankHtml + papBadgeHtml + "</div>"
       + statusChip
       + "</div>"
       + '<div class="req-meta"><strong>' + escapeHtml(displayCodeForCreneau(req.motif, req.creneau)) + "</strong> — " + escapeHtml(formatPeriodText(req)) + weScopeHtml + "</div>"
@@ -3311,6 +3350,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           Evenements_Collectifs,
           Types_Evenements,
           Synthese,
+          Permanences_PAP,
         ] = await Promise.all([
           grist.docApi.fetchTable("Agents"),
           grist.docApi.fetchTable("Demandes_Periodes"),
@@ -3321,6 +3361,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           grist.docApi.fetchTable("Evenements_Collectifs"),
           grist.docApi.fetchTable("Types_Evenements"),
           grist.docApi.fetchTable("Synthese"),
+          grist.docApi.fetchTable("Permanences_PAP").catch(() => null),
         ]);
 
         state.data = buildDataModel({
@@ -3333,6 +3374,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
           Evenements_Collectifs,
           Types_Evenements,
           Synthese,
+          Permanences_PAP,
         });
 
         if (!preserveWindow && !state.hasInitializedWindow) {

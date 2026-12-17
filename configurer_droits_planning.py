@@ -65,6 +65,7 @@ RESSOURCES_ACL = [
     {"tableId": "Agents", "colIds": "*"},
     {"tableId": "Parametres", "colIds": "*"},
     {"tableId": "Parametres_Synthese", "colIds": "*"},
+    {"tableId": "Permanences_PAP", "colIds": "*"},
     {"tableId": "Jours_Feries", "colIds": "*"},
     {"tableId": "Vacances_Scolaires", "colIds": "*"},
     {"tableId": "Acces_Gestionnaires", "colIds": "*"},
@@ -230,6 +231,14 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         {"resource": r("Parametres_Synthese"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Encadrants pleins pouvoirs sur Parametres_Synthese"},
         {"resource": r("Parametres_Synthese"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": "Lecture des compteurs actifs pour les agents"},
         {"resource": r("Parametres_Synthese"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise sur Parametres_Synthese"},
+    ])
+    pos += 1.0
+
+    # 2 ter. Permanences_PAP : lecture seule pour les agents actifs, gestion complète pour les encadrants
+    regles.extend([
+        {"resource": r("Permanences_PAP"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "OWNER et encadrants actifs : pleins pouvoirs sur Permanences_PAP"},
+        {"resource": r("Permanences_PAP"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": "Agents actifs : lecture seule sur Permanences_PAP"},
+        {"resource": r("Permanences_PAP"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Accès refusé aux tiers et agents inactifs sur Permanences_PAP"},
     ])
     pos += 1.0
 
