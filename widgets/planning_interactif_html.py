@@ -773,6 +773,52 @@ html, body {
   background: #0e7490;
   border-color: #0e7490;
 }
+.pi-mini-btn.is-success {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #166534;
+}
+.pi-mini-btn.is-success:hover:not(:disabled) {
+  background: #dcfce7;
+}
+.pi-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pi-exist-multiday-warn {
+  margin-top: 4px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.pi-exist-refus-box {
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 5px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pi-exist-refus-input {
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid #fca5a5;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 11px;
+}
+.pi-exist-refus-input:focus {
+  outline: none;
+  border-color: #dc2626;
+}
 .pi-ops-join-section {
   background: #ecfeff;
   border-color: #a5f3fc;
@@ -1355,6 +1401,9 @@ __COMMON_JS_HELPERS__
   let pickingRangeEnd = false;
   let editingDemandId = null;
   let confirmDeleteDemandId = null;
+  let refusingDemandId = null;
+  let refusingDemandAction = null;
+  let arbitratingDemandId = null;
   let editingEventId = null;
   let confirmDeleteEventId = null;
   let currentTab = "conge";
@@ -2410,6 +2459,11 @@ __COMMON_JS_HELPERS__
     return extraPrefix || dateTxt || "";
   }
 
+  function formatDayShortFr(dayNum) {
+    if (dayNum === null || dayNum === undefined) return "-";
+    return dayNumToFr(dayNum).slice(0, 5);
+  }
+
   function formatRecordPeriode(r) {
     const d1 = toDayNum(r.Date_Debut);
     if (d1 === null) return "-";
@@ -2508,7 +2562,9 @@ __COMMON_JS_HELPERS__
   }
 
   function getPresenceExceptionnelleContext(agent, bounds) {
-    if (!agent || !bounds) return { eligible: false, reasons: [], defaultCreneau: "Journée entière" };
+    if (!agent || !bounds) {
+      return { eligible: false, reasons: [], defaultCreneau: "Journée entière", hasJop: false, hasTp: false, hasCycle: false };
+    }
     const reasons = [];
     const agRow = (agentCtx.agentRows || []).find((r) => r.Nom === agent) || null;
     let hasJop = false;
@@ -2552,7 +2608,7 @@ __COMMON_JS_HELPERS__
     }
 
     let defaultCreneau = "Journée entière";
-    if (bounds.debDay === bounds.finDay && (hasJop || hasTp) && !hasApplicableEvent && !hasMultiDayDemand && !hasManagerValidated) {
+    if (bounds.debDay === bounds.finDay && (hasJop || hasTp) && !hasMultiDayDemand && !hasManagerValidated) {
       if (jopTpM && !jopTpAm) defaultCreneau = "Matin uniquement";
       else if (jopTpAm && !jopTpM) defaultCreneau = "Après-midi uniquement";
     }
@@ -2560,6 +2616,9 @@ __COMMON_JS_HELPERS__
       eligible: reasons.length > 0,
       reasons,
       defaultCreneau,
+      hasJop,
+      hasTp,
+      hasCycle: hasJop || hasTp,
     };
   }
 
@@ -2575,7 +2634,30 @@ __COMMON_JS_HELPERS__
     }
     presenceExceptionnelleSection.classList.remove("hidden");
     if (presenceExcepReason) {
-      presenceExcepReason.textContent = "Présence exceptionnelle possible : " + ctx.reasons.join(" • ");
+      if (ctx.hasCycle) {
+        if (ctx.hasJop && ctx.hasTp) {
+          presenceExcepReason.textContent = "Repos JOP / temps partiel automatique : pour l'annuler ponctuellement et travailler ce créneau, déclarez-vous présent.";
+        } else if (ctx.hasJop) {
+          presenceExcepReason.textContent = "Repos JOP automatique : pour l'annuler ponctuellement et travailler ce créneau, déclarez-vous présent.";
+        } else {
+          presenceExcepReason.textContent = "Temps partiel automatique : pour l'annuler ponctuellement et travailler ce créneau, déclarez-vous présent.";
+        }
+      } else {
+        presenceExcepReason.textContent = "Présence exceptionnelle possible : " + ctx.reasons.join(" • ");
+      }
+    }
+    if (btnOpenPresenceExcep) {
+      if (ctx.hasCycle) {
+        if (ctx.hasJop && ctx.hasTp) {
+          btnOpenPresenceExcep.textContent = "Annuler ce JOP / TP (déclarer présent)";
+        } else if (ctx.hasJop) {
+          btnOpenPresenceExcep.textContent = "Annuler ce JOP (déclarer présent)";
+        } else {
+          btnOpenPresenceExcep.textContent = "Annuler ce TP (déclarer présent)";
+        }
+      } else {
+        btnOpenPresenceExcep.textContent = "Déclarer présent ce créneau";
+      }
     }
     if (presenceExcepPanel && presenceExcepPanel.classList.contains("hidden")) {
       presenceExcepCreneau = ctx.defaultCreneau;
@@ -2597,7 +2679,10 @@ __COMMON_JS_HELPERS__
       : "Saisies enregistrées ce jour";
     const items = getDemandsForPeriod(agent, bounds.debDay, bounds.finDay, true);
     if (items.length === 0) {
-      existingDemandsList.innerHTML = '<div class="pi-exist-empty">Aucune saisie personnelle enregistrée sur cette période.</div>';
+      const peCtx = getPresenceExceptionnelleContext(agent, bounds);
+      existingDemandsList.innerHTML = peCtx.hasCycle
+        ? '<div class="pi-exist-empty">Repos issu de votre rythme automatique (JOP / temps partiel) — aucune saisie manuelle à supprimer.</div>'
+        : '<div class="pi-exist-empty">Aucune saisie personnelle enregistrée sur cette période.</div>';
       renderPresenceExceptionnelleSection();
       return;
     }
@@ -2608,25 +2693,53 @@ __COMMON_JS_HELPERS__
       const statutCls = statut === "Validée" ? "is-ok" : "is-wait";
       const canModify = canAgentDeleteDemand(r, agentCtx);
       const canAskCancel = !canModify && statut === "Validée";
+      const isManager = Boolean(agentCtx.isManager);
+      const canArbitratePending = isManager && !isMask && statut === "En attente";
+      const canArbitrateAnnul = isManager && !isMask && statut === "Validée" && r.Annulation_Demandee === true;
+      const rDeb = toDayNum(r.Date_Debut);
+      const rFin = toDayNum(r.Date_Fin) ?? rDeb;
+      const isMultiDay = rDeb !== null && rFin !== null && rFin > rDeb;
+      const multiDayWarnHtml = (isMultiDay && (canArbitratePending || canArbitrateAnnul))
+        ? '<div class="pi-exist-multiday-warn">Demande multi-jours : la décision s\'applique à toute la plage du ' + escapeHtml(formatDayShortFr(rDeb)) + " au " + escapeHtml(formatDayShortFr(rFin)) + ".</div>"
+        : "";
+      const isBusy = arbitratingDemandId === r.id;
+      const disabledAttr = isBusy ? " disabled" : "";
       let actionsHtml = "";
       if (confirmDeleteDemandId === r.id) {
         actionsHtml =
           '<div class="pi-exist-actions">' +
-          '<button type="button" class="pi-mini-btn is-danger" data-exist-action="confirm-del" data-id="' + r.id + '">Confirmer</button>' +
-          '<button type="button" class="pi-mini-btn" data-exist-action="cancel-del" data-id="' + r.id + '">Annuler</button>' +
+          '<button type="button" class="pi-mini-btn is-danger" data-exist-action="confirm-del" data-id="' + r.id + '"' + disabledAttr + '>Confirmer</button>' +
+          '<button type="button" class="pi-mini-btn" data-exist-action="cancel-del" data-id="' + r.id + '"' + disabledAttr + '>Annuler</button>' +
+          "</div>";
+      } else if (refusingDemandId === r.id && (canArbitratePending || canArbitrateAnnul)) {
+        const submitAction = refusingDemandAction === "confirm-annul" ? "submit-confirm-annul" : "submit-refuse";
+        actionsHtml =
+          '<div class="pi-exist-refus-box">' +
+          '<input type="text" class="pi-exist-refus-input" data-refus-input-id="' + r.id + '" placeholder="Motif facultatif..." maxlength="240"' + disabledAttr + ">" +
+          '<div class="pi-exist-actions">' +
+          '<button type="button" class="pi-mini-btn is-danger" data-exist-action="' + submitAction + '" data-id="' + r.id + '"' + disabledAttr + '>Confirmer</button>' +
+          '<button type="button" class="pi-mini-btn" data-exist-action="cancel-refuse" data-id="' + r.id + '"' + disabledAttr + '>Annuler</button>' +
+          "</div>" +
           "</div>";
       } else {
         const btns = [];
+        if (canArbitratePending) {
+          btns.push('<button type="button" class="pi-mini-btn is-success" data-exist-action="arb-validate" data-id="' + r.id + '"' + disabledAttr + '>Valider</button>');
+          btns.push('<button type="button" class="pi-mini-btn is-danger" data-exist-action="arb-ask-refuse" data-id="' + r.id + '"' + disabledAttr + '>Refuser</button>');
+        } else if (canArbitrateAnnul) {
+          btns.push('<button type="button" class="pi-mini-btn is-danger" data-exist-action="arb-ask-confirm-annul" data-id="' + r.id + '"' + disabledAttr + '>Confirmer l\'annulation</button>');
+          btns.push('<button type="button" class="pi-mini-btn is-success" data-exist-action="arb-keep-leave" data-id="' + r.id + '"' + disabledAttr + '>Maintenir</button>');
+        }
         if (canModify) {
           if (!isMask) {
-            btns.push('<button type="button" class="pi-mini-btn" data-exist-action="edit" data-id="' + r.id + '">Modifier</button>');
+            btns.push('<button type="button" class="pi-mini-btn" data-exist-action="edit" data-id="' + r.id + '"' + disabledAttr + '>Modifier</button>');
           }
-          btns.push('<button type="button" class="pi-mini-btn is-danger" data-exist-action="ask-del" data-id="' + r.id + '">Supprimer</button>');
+          btns.push('<button type="button" class="pi-mini-btn is-danger" data-exist-action="ask-del" data-id="' + r.id + '"' + disabledAttr + '>Supprimer</button>');
         } else if (canAskCancel) {
           if (r.Annulation_Demandee) {
-            btns.push('<button type="button" class="pi-mini-btn is-warn" data-exist-action="cancel-annul" data-id="' + r.id + '">Retirer la demande d\'annulation</button>');
+            btns.push('<button type="button" class="pi-mini-btn is-warn" data-exist-action="cancel-annul" data-id="' + r.id + '"' + disabledAttr + '>Retirer la demande d\'annulation</button>');
           } else {
-            btns.push('<button type="button" class="pi-mini-btn is-warn" data-exist-action="ask-annul" data-id="' + r.id + '">Demander l\'annulation</button>');
+            btns.push('<button type="button" class="pi-mini-btn is-warn" data-exist-action="ask-annul" data-id="' + r.id + '"' + disabledAttr + '>Demander l\'annulation</button>');
           }
         }
         if (btns.length > 0) {
@@ -2644,6 +2757,7 @@ __COMMON_JS_HELPERS__
             escapeHtml(formatRecordPeriode(r) + " — " + (r.Creneau || "Journée entière")) +
             (r.Commentaire ? (" • " + escapeHtml(r.Commentaire)) : "") +
           "</div>" +
+          multiDayWarnHtml +
           actionsHtml +
         "</div>"
       );
@@ -2655,6 +2769,8 @@ __COMMON_JS_HELPERS__
     if (isCaseVideDemand(row)) return;
     editingDemandId = row.id;
     confirmDeleteDemandId = null;
+    refusingDemandId = null;
+    refusingDemandAction = null;
     editDemandBanner.classList.remove("hidden");
     const r1 = toDayNum(row.Date_Debut);
     const r2 = toDayNum(row.Date_Fin);
@@ -3139,6 +3255,8 @@ __COMMON_JS_HELPERS__
     cancelEditDemand();
     closePresenceExcepPanel();
     confirmDeleteDemandId = null;
+    refusingDemandId = null;
+    refusingDemandAction = null;
     selectionState = { mode: "agent", agent: agentName, startIso: isoDate, endIso: null };
     refreshGridSelectionHighlight();
 
@@ -3204,6 +3322,8 @@ __COMMON_JS_HELPERS__
     cancelEditDemand();
     closePresenceExcepPanel();
     confirmDeleteDemandId = null;
+    refusingDemandId = null;
+    refusingDemandAction = null;
     selectionState = null;
     refreshGridSelectionHighlight();
     applyAgentField(getSelectedAgent() || agentCtx.connectedAgent || "");
@@ -4054,12 +4174,96 @@ __COMMON_JS_HELPERS__
     }
     if (action === "ask-del") {
       confirmDeleteDemandId = rid;
+      refusingDemandId = null;
+      refusingDemandAction = null;
       renderExistingDemands();
       return;
     }
     if (action === "cancel-del") {
       confirmDeleteDemandId = null;
       renderExistingDemands();
+      return;
+    }
+    if (action === "arb-ask-refuse" || action === "arb-ask-confirm-annul") {
+      if (!agentCtx.isManager || arbitratingDemandId !== null) return;
+      confirmDeleteDemandId = null;
+      refusingDemandId = rid;
+      refusingDemandAction = action === "arb-ask-confirm-annul" ? "confirm-annul" : "refuse";
+      renderExistingDemands();
+      const inp = existingDemandsList.querySelector('input[data-refus-input-id="' + rid + '"]');
+      if (inp) inp.focus();
+      return;
+    }
+    if (action === "cancel-refuse") {
+      refusingDemandId = null;
+      refusingDemandAction = null;
+      renderExistingDemands();
+      return;
+    }
+    if (action === "arb-validate" || action === "submit-refuse" || action === "submit-confirm-annul" || action === "arb-keep-leave") {
+      if (!agentCtx.isManager || arbitratingDemandId !== null) return;
+      const inp = existingDemandsList.querySelector('input[data-refus-input-id="' + rid + '"]');
+      const motifText = inp ? String(inp.value || "").trim() : "";
+      let newFields;
+      let recapStatut;
+      let confirmTitleText;
+      if (action === "arb-validate") {
+        newFields = { Statut_Validation: "Validée", Motif_Refus: "", Annulation_Demandee: false };
+        recapStatut = "Validée";
+        confirmTitleText = "Demande validée avec succès.";
+      } else if (action === "submit-refuse") {
+        newFields = { Statut_Validation: "Refusée", Motif_Refus: motifText, Annulation_Demandee: false };
+        recapStatut = "Refusée";
+        confirmTitleText = "Demande refusée.";
+      } else if (action === "submit-confirm-annul") {
+        newFields = {
+          Statut_Validation: "Refusée",
+          Annulation_Demandee: false,
+          Motif_Refus: motifText || "Annulation confirmée à la demande de l'agent",
+        };
+        recapStatut = "Annulation confirmée";
+        confirmTitleText = "Annulation confirmée.";
+      } else {
+        newFields = { Annulation_Demandee: false };
+        recapStatut = "Congé maintenu";
+        confirmTitleText = "Demande maintenue (annulation refusée).";
+      }
+
+      arbitratingDemandId = rid;
+      renderExistingDemands();
+      try {
+        persistCurrentScrollAnchor({ lockForSubmit: true });
+        await grist.docApi.applyUserActions([["UpdateRecord", "Demandes_Periodes", rid, newFields]]);
+        refusingDemandId = null;
+        refusingDemandAction = null;
+        if (editingDemandId === rid) cancelEditDemand();
+        if (confirmTitle) {
+          confirmTitle.textContent = confirmTitleText;
+        }
+        renderRecap({
+          agent: row.Agent,
+          debutLabel: formatRecordPeriode(row),
+          finLabel: null,
+          creneau: row.Creneau || "Journée entière",
+          motifDisplay: row.Motif || row.Motif_Conge || row.Activite_Libre || "Saisie",
+          commentaire: motifText ? ("Motif : " + motifText) : "",
+          statut: recapStatut,
+        });
+        confirmBanner.classList.remove("hidden");
+        await Promise.all([refreshDemandsCache(), refreshPlanningTable()]);
+        pendingSubmitScrollAnchor = null;
+        if (refreshTimerId) clearTimeout(refreshTimerId);
+        refreshTimerId = setTimeout(() => {
+          refreshDemandsCache();
+          refreshPlanningTable();
+        }, 700);
+      } catch (err) {
+        pendingSubmitScrollAnchor = null;
+        showError(formatGristError(err));
+      } finally {
+        arbitratingDemandId = null;
+        renderExistingDemands();
+      }
       return;
     }
     if (action === "confirm-del") {

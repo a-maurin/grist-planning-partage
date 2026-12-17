@@ -196,6 +196,64 @@ html, body {
 }
 .hg-table tr:hover td { background: #f8fafc; }
 .hg-row-overlap td { background: #fffbeb; }
+.hg-col-sel {
+  width: 36px;
+  min-width: 36px;
+  text-align: center;
+}
+.hg-table th.hg-col-sel,
+.hg-table td.hg-col-sel {
+  text-align: center;
+  padding: 8px 6px;
+  vertical-align: middle;
+}
+.hg-col-sel input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.hg-row-selected td { background: #eff6ff; }
+.hg-table tr.hg-row-selected:hover td { background: #dbeafe; }
+.hg-row-overlap.hg-row-selected td { background: #fef3c7; }
+.hg-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+.hg-bulk-info {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e40af;
+}
+.hg-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hg-bulk-summary {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: #1e293b;
+}
+.hg-bulk-summary-line {
+  margin-bottom: 4px;
+}
+.hg-bulk-summary-line:last-child {
+  margin-bottom: 0;
+}
 .hg-badge {
   display: inline-flex;
   align-items: center;
@@ -358,12 +416,21 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
       </label>
     </div>
 
+    <div id="hgBulkBar" class="hg-bulk-bar hidden" role="region" aria-label="Actions sur la sélection">
+      <span class="hg-bulk-info" id="hgBulkCount">0 saisie(s) sélectionnée(s)</span>
+      <div class="hg-bulk-actions">
+        <button type="button" class="hg-btn" id="btnBulkClear">Tout désélectionner</button>
+        <button type="button" class="hg-btn hg-btn-danger" id="btnBulkDelete">Supprimer la sélection (0)</button>
+      </div>
+    </div>
+
     <div id="hgBanner" class="hg-banner" role="status"></div>
 
     <div class="hg-table-wrap">
       <table class="hg-table">
         <thead>
           <tr>
+            <th class="hg-col-sel"><input type="checkbox" id="hgSelectAll" aria-label="Tout sélectionner dans les résultats filtrés"></th>
             <th class="hg-th-sort" data-sort="dateSaisie" aria-sort="descending">Date de saisie <span class="hg-sort-ind" aria-hidden="true">↕</span></th>
             <th>Auteur</th>
             <th class="hg-th-sort" data-sort="agent" aria-sort="none">Agent <span class="hg-sort-ind" aria-hidden="true">↕</span></th>
@@ -377,7 +444,7 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
           </tr>
         </thead>
         <tbody id="hgTbody">
-          <tr><td colspan="10" style="text-align:center;color:#64748b;padding:20px;">Chargement de l'historique...</td></tr>
+          <tr><td colspan="11" style="text-align:center;color:#64748b;padding:20px;">Chargement de l'historique...</td></tr>
         </tbody>
       </table>
       <div class="hg-pagination" id="hgPagination">
@@ -463,6 +530,18 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
         </div>
       </form>
     </div>
+  </div>
+
+  <div id="hgBulkBackdrop" class="hg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="hgBulkTitle">
+    <div class="hg-modal">
+      <h2 id="hgBulkTitle">Confirmer la suppression en lot</h2>
+      <div id="hgBulkModalErr" class="hg-modal-err" role="alert"></div>
+      <div id="hgBulkSummary" class="hg-bulk-summary"></div>
+      <div class="hg-modal-foot">
+        <button type="button" class="hg-btn" id="hgBulkBtnCancel">Annuler</button>
+        <button type="button" class="hg-btn hg-btn-danger" id="hgBulkBtnConfirm">Confirmer la suppression</button>
+      </div>
+    </div>
   </div>"""
 
     html_doc = (
@@ -504,6 +583,10 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
   let confirmDeleteId = null;
   let editingRow = null;
   let editTab = "conge";
+  let selectedIds = new Set();
+  let lastCheckedId = null;
+  let bulkDeleting = false;
+  let lastFilteredRows = [];
 
   const hgCountBadgeEl = document.getElementById("hgCountBadge");
   const hgOverlapBadgeEl = document.getElementById("hgOverlapBadge");
@@ -514,6 +597,11 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
   const histTypeFilterEl = document.getElementById("histTypeFilter");
   const histStatutFilterEl = document.getElementById("histStatutFilter");
   const histOverlapOnlyEl = document.getElementById("histOverlapOnly");
+  const hgBulkBarEl = document.getElementById("hgBulkBar");
+  const hgBulkCountEl = document.getElementById("hgBulkCount");
+  const btnBulkClearEl = document.getElementById("btnBulkClear");
+  const btnBulkDeleteEl = document.getElementById("btnBulkDelete");
+  const hgSelectAllEl = document.getElementById("hgSelectAll");
   const hgBannerEl = document.getElementById("hgBanner");
   const hgTbodyEl = document.getElementById("hgTbody");
   const hgPageInfoEl = document.getElementById("hgPageInfo");
@@ -540,6 +628,11 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
   const hgEditMotifRefusEl = document.getElementById("hgEditMotifRefus");
   const hgBtnCancelEl = document.getElementById("hgBtnCancel");
   const hgBtnSaveEl = document.getElementById("hgBtnSave");
+  const hgBulkBackdropEl = document.getElementById("hgBulkBackdrop");
+  const hgBulkModalErrEl = document.getElementById("hgBulkModalErr");
+  const hgBulkSummaryEl = document.getElementById("hgBulkSummary");
+  const hgBulkBtnCancelEl = document.getElementById("hgBulkBtnCancel");
+  const hgBulkBtnConfirmEl = document.getElementById("hgBulkBtnConfirm");
 
   function showBanner(msg, isError) {
     if (!msg) {
@@ -560,6 +653,57 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
     }
     hgModalErrEl.textContent = msg;
     hgModalErrEl.style.display = "block";
+  }
+
+  function showBulkModalError(msg) {
+    if (!msg) {
+      hgBulkModalErrEl.style.display = "none";
+      hgBulkModalErrEl.textContent = "";
+      return;
+    }
+    hgBulkModalErrEl.textContent = msg;
+    hgBulkModalErrEl.style.display = "block";
+  }
+
+  function pruneSelection(filteredRows) {
+    const visibleIds = new Set(filteredRows.map(r => Number(r.id)));
+    for (const id of Array.from(selectedIds)) {
+      if (!visibleIds.has(id)) selectedIds.delete(id);
+    }
+    if (lastCheckedId !== null && !visibleIds.has(Number(lastCheckedId))) {
+      lastCheckedId = null;
+    }
+  }
+
+  function syncSelectionUi(filteredRows) {
+    const rows = Array.isArray(filteredRows) ? filteredRows : lastFilteredRows;
+    const totalFiltered = rows.length;
+    let selectedVisible = 0;
+    for (const r of rows) {
+      if (selectedIds.has(Number(r.id))) selectedVisible += 1;
+    }
+    const selCount = selectedIds.size;
+
+    hgSelectAllEl.disabled = totalFiltered === 0 || bulkDeleting;
+    hgSelectAllEl.checked = totalFiltered > 0 && selectedVisible === totalFiltered;
+    hgSelectAllEl.indeterminate = selectedVisible > 0 && selectedVisible < totalFiltered;
+
+    hgBulkBarEl.classList.toggle("hidden", selCount === 0);
+    hgBulkCountEl.textContent = selCount + " saisie(s) sélectionnée(s)";
+    btnBulkDeleteEl.textContent = "Supprimer la sélection (" + selCount + ")";
+    btnBulkClearEl.disabled = bulkDeleting;
+    btnBulkDeleteEl.disabled = selCount === 0 || bulkDeleting;
+  }
+
+  function syncVisibleRowCheckboxes() {
+    const boxes = hgTbodyEl.querySelectorAll("input.hg-row-cb[data-id]");
+    boxes.forEach((cb) => {
+      const id = Number(cb.getAttribute("data-id"));
+      const checked = selectedIds.has(id);
+      cb.checked = checked;
+      const tr = cb.closest("tr");
+      if (tr) tr.classList.toggle("hg-row-selected", checked);
+    });
   }
 
   function formatDateTimeFr(val) {
@@ -679,13 +823,20 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
   function renderTable() {
     updateSortIndicators();
     if (accessDenied) {
+      selectedIds.clear();
+      lastCheckedId = null;
+      lastFilteredRows = [];
+      syncSelectionUi([]);
       hgCountBadgeEl.textContent = "Accès restreint";
       hgOverlapBadgeEl.classList.add("hidden");
-      hgTbodyEl.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#991b1b;padding:24px;font-weight:700;">Accès réservé aux gestionnaires.</td></tr>';
+      hgTbodyEl.innerHTML = '<tr><td colspan="11" style="text-align:center;color:#991b1b;padding:24px;font-weight:700;">Accès réservé aux gestionnaires.</td></tr>';
       return;
     }
 
     const rows = getFilteredSortedRows();
+    lastFilteredRows = rows;
+    pruneSelection(rows);
+    syncSelectionUi(rows);
     hgCountBadgeEl.textContent = rows.length + " saisie" + (rows.length > 1 ? "s" : "");
     hgOverlapBadgeEl.textContent = overlapIds.size + " en chevauchement";
     hgOverlapBadgeEl.classList.toggle("hidden", overlapIds.size === 0);
@@ -700,11 +851,13 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
     const startIdx = (currentPage - 1) * CFG.pageSize;
     const pageRows = rows.slice(startIdx, startIdx + CFG.pageSize);
     if (pageRows.length === 0) {
-      hgTbodyEl.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;padding:20px;">Aucune saisie ne correspond aux filtres sélectionnés.</td></tr>';
+      hgTbodyEl.innerHTML = '<tr><td colspan="11" style="text-align:center;color:#64748b;padding:20px;">Aucune saisie ne correspond aux filtres sélectionnés.</td></tr>';
       return;
     }
 
     hgTbodyEl.innerHTML = pageRows.map((r) => {
+      const rid = Number(r.id);
+      const isSelected = selectedIds.has(rid);
       const hasOv = overlapIds.has(r.id);
       const statut = r.Statut_Validation || "En attente";
       const stCls = statut === "Validée" ? "hg-b-val" : (statut === "Refusée" ? "hg-b-ref" : "hg-b-att");
@@ -719,8 +872,11 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
           '<button type="button" class="hg-btn hg-btn-danger" data-act="ask-del" data-id="' + r.id + '">Supprimer</button>' +
           "</div>";
 
+      const rowCls = [hasOv ? "hg-row-overlap" : "", isSelected ? "hg-row-selected" : ""].filter(Boolean).join(" ");
+
       return (
-        '<tr class="' + (hasOv ? "hg-row-overlap" : "") + '">' +
+        '<tr class="' + rowCls + '">' +
+          '<td class="hg-col-sel"><input type="checkbox" class="hg-row-cb" data-id="' + rid + '" aria-label="Sélectionner la saisie ' + rid + '"' + (isSelected ? " checked" : "") + "></td>" +
           "<td>" + escapeHtml(formatDateTimeFr(r.Date_de_saisie)) + "</td>" +
           "<td>" + escapeHtml(r.Auteur_de_la_saisie || "-") + "</td>" +
           "<td><strong>" + escapeHtml(r.Agent || "-") + "</strong></td>" +
@@ -798,6 +954,50 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
     showModalError(null);
   }
 
+  function openBulkConfirmModal() {
+    const selectedRows = lastFilteredRows.filter(r => selectedIds.has(Number(r.id)));
+    if (selectedRows.length === 0) return;
+
+    const agentsSet = new Set();
+    let minDay = null;
+    let maxDay = null;
+    for (const r of selectedRows) {
+      if (r.Agent) agentsSet.add(String(r.Agent));
+      const d1 = toDayNum(r.Date_Debut);
+      const d2 = toDayNum(r.Date_Fin) ?? d1;
+      if (d1 !== null) {
+        if (minDay === null || d1 < minDay) minDay = d1;
+        if (maxDay === null || d1 > maxDay) maxDay = d1;
+      }
+      if (d2 !== null) {
+        if (minDay === null || d2 < minDay) minDay = d2;
+        if (maxDay === null || d2 > maxDay) maxDay = d2;
+      }
+    }
+
+    const agentsList = Array.from(agentsSet).sort((a, b) => a.localeCompare(b, "fr"));
+    const agentsText = agentsList.length > 0 ? agentsList.join(", ") : "-";
+    const datesText = minDay === null
+      ? "-"
+      : (minDay === maxDay ? dayNumToFr(minDay) : (dayNumToFr(minDay) + " → " + dayNumToFr(maxDay)));
+
+    hgBulkSummaryEl.innerHTML =
+      '<div class="hg-bulk-summary-line"><strong>Nombre de saisies :</strong> ' + selectedRows.length + "</div>" +
+      '<div class="hg-bulk-summary-line"><strong>Agent(s) concerné(s) :</strong> ' + escapeHtml(agentsText) + "</div>" +
+      '<div class="hg-bulk-summary-line"><strong>Dates extrêmes :</strong> ' + escapeHtml(datesText) + "</div>";
+
+    showBulkModalError(null);
+    hgBulkBtnCancelEl.disabled = false;
+    hgBulkBtnConfirmEl.disabled = false;
+    hgBulkBackdropEl.classList.add("open");
+  }
+
+  function closeBulkConfirmModal(force) {
+    if (bulkDeleting && !force) return;
+    hgBulkBackdropEl.classList.remove("open");
+    showBulkModalError(null);
+  }
+
   function exportCsv() {
     const rows = getFilteredSortedRows();
     const esc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
@@ -860,6 +1060,37 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
   }
 
   hgTbodyEl.addEventListener("click", async (ev) => {
+    const cb = ev.target.closest("input.hg-row-cb");
+    if (cb) {
+      const rid = Number(cb.getAttribute("data-id"));
+      const checked = Boolean(cb.checked);
+      if (ev.shiftKey && lastCheckedId !== null) {
+        const idxA = lastFilteredRows.findIndex(r => Number(r.id) === Number(lastCheckedId));
+        const idxB = lastFilteredRows.findIndex(r => Number(r.id) === rid);
+        if (idxA !== -1 && idxB !== -1) {
+          const lo = Math.min(idxA, idxB);
+          const hi = Math.max(idxA, idxB);
+          for (let i = lo; i <= hi; i += 1) {
+            const id = Number(lastFilteredRows[i].id);
+            if (checked) selectedIds.add(id);
+            else selectedIds.delete(id);
+          }
+        } else if (checked) {
+          selectedIds.add(rid);
+        } else {
+          selectedIds.delete(rid);
+        }
+      } else if (checked) {
+        selectedIds.add(rid);
+      } else {
+        selectedIds.delete(rid);
+      }
+      lastCheckedId = rid;
+      syncVisibleRowCheckboxes();
+      syncSelectionUi(lastFilteredRows);
+      return;
+    }
+
     const btn = ev.target.closest("button[data-act]");
     if (!btn) return;
     const act = btn.getAttribute("data-act");
@@ -887,6 +1118,8 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
       try {
         await grist.docApi.applyUserActions([["RemoveRecord", "Demandes_Periodes", rid]]);
         confirmDeleteId = null;
+        selectedIds.delete(Number(rid));
+        if (lastCheckedId === Number(rid)) lastCheckedId = null;
         await loadData();
         showBanner("Saisie supprimée.", false);
       } catch (err) {
@@ -895,11 +1128,83 @@ def generer_widget_historique_gestionnaires(agents_choices=None):
     }
   });
 
+  hgSelectAllEl.addEventListener("change", () => {
+    const checked = Boolean(hgSelectAllEl.checked);
+    for (const r of lastFilteredRows) {
+      const id = Number(r.id);
+      if (checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+    }
+    lastCheckedId = null;
+    syncVisibleRowCheckboxes();
+    syncSelectionUi(lastFilteredRows);
+  });
+
+  btnBulkClearEl.addEventListener("click", () => {
+    selectedIds.clear();
+    lastCheckedId = null;
+    syncVisibleRowCheckboxes();
+    syncSelectionUi(lastFilteredRows);
+  });
+
+  btnBulkDeleteEl.addEventListener("click", () => {
+    showBanner(null, false);
+    openBulkConfirmModal();
+  });
+
+  hgBulkBtnCancelEl.addEventListener("click", () => closeBulkConfirmModal(false));
+
+  hgBulkBackdropEl.addEventListener("click", (ev) => {
+    if (ev.target === hgBulkBackdropEl) closeBulkConfirmModal(false);
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && hgBulkBackdropEl.classList.contains("open")) {
+      closeBulkConfirmModal(false);
+    }
+  });
+
+  hgBulkBtnConfirmEl.addEventListener("click", async () => {
+    if (bulkDeleting) return;
+    const ids = Array.from(
+      new Set(
+        lastFilteredRows
+          .filter(r => selectedIds.has(Number(r.id)))
+          .map(r => Number(r.id))
+          .filter(n => Number.isInteger(n) && n > 0)
+      )
+    );
+    if (ids.length === 0) return;
+
+    bulkDeleting = true;
+    showBulkModalError(null);
+    hgBulkBtnCancelEl.disabled = true;
+    hgBulkBtnConfirmEl.disabled = true;
+    syncSelectionUi(lastFilteredRows);
+    try {
+      await grist.docApi.applyUserActions([["BulkRemoveRecord", "Demandes_Periodes", ids]]);
+      selectedIds.clear();
+      lastCheckedId = null;
+      confirmDeleteId = null;
+      closeBulkConfirmModal(true);
+      await loadData();
+      showBanner(ids.length + " saisie" + (ids.length > 1 ? "s" : "") + " supprimée" + (ids.length > 1 ? "s" : "") + ".", false);
+    } catch (err) {
+      showBulkModalError(formatGristError(err));
+    } finally {
+      bulkDeleting = false;
+      hgBulkBtnCancelEl.disabled = false;
+      hgBulkBtnConfirmEl.disabled = false;
+      syncSelectionUi(lastFilteredRows);
+    }
+  });
+
   sortHeaders.forEach((th) => {
     th.addEventListener("click", () => {
       const k = th.getAttribute("data-sort") || "dateSaisie";
       if (sortKey === k) sortDir *= -1;
       else { sortKey = k; sortDir = k === "agent" || k === "statut" ? 1 : -1; }
+      lastCheckedId = null;
       currentPage = 1;
       renderTable();
     });

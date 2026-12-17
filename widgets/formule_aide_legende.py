@@ -384,7 +384,7 @@ body {{
       </div>
       <div class="guide-card">
         <h3>5. JOP, temps partiel et navigation</h3>
-        <p>Sur plusieurs jours consécutifs, un congé (CA, RT, FRAC, RC, ASA) conserve automatiquement vos JOP et vos demi-journées de temps partiel récurrent. En haut du planning, filtrez par implantation (si le service est multi-sites) ou accédez directement à un mois ou à Aujourd'hui.</p>
+        <p>Sur plusieurs jours consécutifs, un congé (CA, RT, FRAC, RC, ASA) conserve automatiquement vos JOP et vos demi-journées de temps partiel récurrent. Un JOP ou un temps partiel issu de votre rythme automatique ne se supprime pas comme une saisie manuelle : pour travailler ponctuellement ce créneau, cliquez sur la case puis sur le bouton d'annulation ponctuelle dans le panneau latéral. En haut du planning, filtrez par implantation (si le service est multi-sites) ou accédez directement à un mois ou à Aujourd'hui.</p>
       </div>
       <div class="guide-card">
         <h3>6. Rejoindre une opération collective</h3>
