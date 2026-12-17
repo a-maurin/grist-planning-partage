@@ -98,7 +98,7 @@ def test_planning_interactif_filtres_et_ancrage_chrome_headless(tmp_path):
               <td class="col-eff"><span class="badge-ok">1</span></td>
               <td class="col-ops" data-ops="1" data-date="2027-03-10"><span class="smo">-</span></td>
               <td class="col-agent" data-brigade="Site Nord" data-agent="Alice MARTIN" data-date="2027-03-10">FORM</td>
-              <td class="col-agent" data-brigade="Site Sud" data-agent="Bob DUPONT" data-date="2027-03-10">JTEL</td>
+              <td class="col-agent" data-brigade="Site Sud" data-agent="Bob DUPONT" data-date="2027-03-10">TT_FLOT</td>
             </tr>
           </tbody>
         </table>
@@ -268,9 +268,9 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
       recCb.checked = false;
       recCb.dispatchEvent(new Event("change"));
 
-      mc.value = "JTEL";
+      mc.value = "TT_FLOT";
       mc.dispatchEvent(new Event("change"));
-      const recVisibleJtel = !recWrap.classList.contains("hidden");
+      const recVisibleTtFlot = !recWrap.classList.contains("hidden");
 
       mc.value = "";
       mc.dispatchEvent(new Event("change"));
@@ -289,7 +289,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
         recVisibleRt,
         recVisibleAsa,
         recPreviewAsa,
-        recVisibleJtel,
+        recVisibleTtFlot,
         recHiddenEmpty,
         recHiddenActivite
       });
@@ -309,7 +309,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
     assert res_form["recVisibleRt"] is True
     assert res_form["recVisibleAsa"] is True
     assert res_form["recPreviewAsa"] is True
-    assert res_form["recVisibleJtel"] is True
+    assert res_form["recVisibleTtFlot"] is True
     assert res_form["recHiddenEmpty"] is True
     assert res_form["recHiddenActivite"] is True
 
@@ -355,7 +355,7 @@ def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):
               <td class="col-date">Ven 12/03</td>
               <td class="col-eff"><span class="badge-ok">2</span></td>
               <td class="col-ops" data-ops="1" data-date="2027-03-12"><span class="smo">-</span></td>
-              <td class="col-agent" data-brigade="Site Nord" data-agent="Alice MARTIN" data-date="2027-03-12">JTEL</td>
+              <td class="col-agent" data-brigade="Site Nord" data-agent="Alice MARTIN" data-date="2027-03-12">TT_FLOT</td>
               <td class="col-agent" data-brigade="Site Sud" data-agent="Bob DUPONT" data-date="2027-03-12"></td>
             </tr>
             <tr class="row-work" data-date="2027-03-16">
@@ -426,9 +426,9 @@ def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):
                 "Date_Debut": [ts_utc(2027, 3, 12), ts_utc(2027, 3, 15), ts_utc(2027, 3, 18)],
                 "Date_Fin": [ts_utc(2027, 3, 12), ts_utc(2027, 3, 17), ts_utc(2027, 3, 18)],
                 "Creneau": ["Journée entière", "Journée entière", "Journée entière"],
-                "Motif_Conge": ["JTEL", "CA", "CA"],
+                "Motif_Conge": ["TT_FLOT", "CA", "CA"],
                 "Activite_Libre": ["", "", ""],
-                "Motif": ["JTEL", "CA", "CA"],
+                "Motif": ["TT_FLOT", "CA", "CA"],
                 "Type_Demande": ["Congé", "Congé", "Congé"],
                 "Statut_Validation": ["En attente", "En attente", "Validée"],
                 "Inclure_WE_Feries": [False, False, False],

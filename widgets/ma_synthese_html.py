@@ -496,35 +496,53 @@ async function loadAgentContext(fallbackAgents) {
     "ASEN": "ASEN", "1/2 ASEN": "ASEN",
     "ASIE": "ASIE", "1/2 ASIE": "ASIE",
     "RC": "RC", "1/2 RC": "RC",
-    "JTEL": "JTEL", "1/2 JTEL": "JTEL",
+    "REC": "REC", "1/2 REC": "REC",
+    "RJOP": "RJOP", "1/2 RJOP": "RJOP",
+    "RHN": "RHN", "1/2 RHN": "RHN",
+    "JSOL": "JSOL",
+    "TT_FLOT": "TT_FLOT", "1/2 TT_FLOT": "TT_FLOT",
     "CA": "CA", "1/2 CA": "CA",
-    "CA N-1": "CA_N_1", "1/2 CA N-1": "CA_N_1",
+    "CAEX": "CAEX", "1/2 CAEX": "CAEX",
+    "CAMA": "CAMA", "1/2 CAMA": "CAMA",
     "FRAC": "FRAC", "1/2 FRAC": "FRAC",
-    "RT": "RT", "1/2 RT": "RT",
+    "CET": "CET",
+    "RTT": "RTT", "1/2 RTT": "RTT",
     "JOP": "JOP", "1/2 JOP": "JOP",
     "FORM": "FORM", "1/2 FORM": "FORM",
     "FORMATION": "FORM", "1/2 FORMATION": "FORM",
     "ASA": "ASA", "1/2 ASA": "ASA",
-    "AM": "AM", "1/2 AM": "AM",
+    "MO": "MO", "1/2 MO": "MO",
+    "CM": "CM",
+    "CPAT": "CPAT",
+    "ADOP": "ADOP",
     "TP": "TP", "1/2 TP": "TP",
   };
 
   const MONTHLY_COLS = [
     { key: "CA", label: "CA", hl: "hl-conges" },
-    { key: "CA_N_1", label: "CA n-1", hl: "hl-conges" },
-    { key: "FRAC", label: "FRAC", hl: "hl-conges" },
-    { key: "RT", label: "RT", hl: "" },
+    { key: "CAEX", label: "CAEX", hl: "hl-conges" },
+    { key: "CAMA", label: "CAMA", hl: "hl-conges" },
+    { key: "FRAC", label: "CA-FRAC", hl: "hl-conges" },
+    { key: "CET", label: "CET", hl: "hl-conges" },
+    { key: "RTT", label: "RTT", hl: "" },
     { key: "JOP", label: "JOP", hl: "" },
     { key: "RC", label: "RC", hl: "" },
+    { key: "REC", label: "REC", hl: "" },
+    { key: "RJOP", label: "RJOP", hl: "" },
+    { key: "RHN", label: "RHN", hl: "" },
+    { key: "JSOL", label: "JSOL", hl: "" },
     { key: "TP", label: "TP", hl: "" },
     { key: "ASA", label: "ASA", hl: "hl-abs" },
-    { key: "AM", label: "AM", hl: "hl-abs" },
+    { key: "MO", label: "MO", hl: "hl-abs" },
+    { key: "CM", label: "CM", hl: "hl-abs" },
+    { key: "CPAT", label: "CPAT", hl: "hl-abs" },
+    { key: "ADOP", label: "ADOP", hl: "hl-abs" },
     { key: "ST", label: "ST", hl: "hl-sujet" },
     { key: "DT", label: "DT", hl: "hl-sujet" },
     { key: "JFT", label: "JFT", hl: "hl-sujet" },
     { key: "ASEN", label: "ASEN", hl: "hl-ast" },
     { key: "ASIE", label: "ASIE", hl: "hl-ast" },
-    { key: "JTEL", label: "JTEL", hl: "hl-tel" },
+    { key: "TT_FLOT", label: "TT_FLOT", hl: "hl-tel" },
     { key: "FORM", label: "FORM", hl: "hl-tel" },
   ];
 
@@ -568,9 +586,7 @@ async function loadAgentContext(fallbackAgents) {
   };
 
   function normalizeParamCode(raw) {
-    const up = String(raw || "").trim().toUpperCase().replace(/\s+/g, "_").replace(/-/g, "_");
-    if (up === "CA_N_1" || up === "CAN_1" || up === "CA_N1") return "CA_N_1";
-    return up;
+    return String(raw || "").trim().toUpperCase().replace(/\s+/g, "_").replace(/-/g, "_");
   }
 
   function buildEnabledCodes(paramRows) {
@@ -658,8 +674,8 @@ async function loadAgentContext(fallbackAgents) {
       }
     }
 
-    // Réconciliation sur codes confidentiels (AM, ASA) si jamais masqués dans Planning
-    const confKeys = ["AM", "ASA"];
+    // Réconciliation sur codes confidentiels (MO, CM, CPAT, ADOP, ASA) si jamais masqués dans Planning
+    const confKeys = ["MO", "CM", "CPAT", "ADOP", "ASA"];
     for (const ck of confKeys) {
       const target = Number(synVals[ck]) || 0;
       if (Math.abs(totals[ck] - target) > 0.01 && target > 0) {
@@ -717,28 +733,39 @@ async function loadAgentContext(fallbackAgents) {
     const s = state.syntheseByName.get(agentNom) || (agCode ? state.syntheseByCode.get(agCode) : null);
     const num = (k) => Number(s && s[k]) || 0;
     const ca = num("CA");
-    const caN1 = num("CA_N_1");
+    const caex = num("CAEX");
+    const cama = num("CAMA");
     const frac = num("FRAC");
+    const cet = num("CET");
     const totConges = s && s.Total_Conges !== undefined && s.Total_Conges !== null
-      ? Number(s.Total_Conges) || (ca + caN1 + frac)
-      : (ca + caN1 + frac);
+      ? Number(s.Total_Conges) || (ca + caex + cama + frac + cet)
+      : (ca + caex + cama + frac + cet);
     return {
       CA: ca,
-      CA_N_1: caN1,
+      CAEX: caex,
+      CAMA: cama,
       FRAC: frac,
+      CET: cet,
       Total_Conges: totConges,
-      RT: num("RT"),
+      RTT: num("RTT"),
       JOP: num("JOP"),
       RC: num("RC"),
+      REC: num("REC"),
+      RJOP: num("RJOP"),
+      RHN: num("RHN"),
+      JSOL: num("JSOL"),
       TP: num("TP"),
       ASA: num("ASA"),
-      AM: num("AM"),
+      MO: num("MO"),
+      CM: num("CM"),
+      CPAT: num("CPAT"),
+      ADOP: num("ADOP"),
       ST: num("ST"),
       DT: num("DT"),
       JFT: num("JFT"),
       ASEN: num("ASEN"),
       ASIE: num("ASIE"),
-      JTEL: num("JTEL"),
+      TT_FLOT: num("TT_FLOT"),
       FORM: num("FORM"),
     };
   }
@@ -790,29 +817,38 @@ async function loadAgentContext(fallbackAgents) {
     const families = [
       {
         cls: "card-conges",
-        title: "Congés annuels posés",
+        title: "Congés annuels et CET posés",
         items: [
           { key: "CA", label: "CA " + state.year, val: vals.CA },
-          { key: "CA_N_1", label: "CA n-1", val: vals.CA_N_1 },
-          { key: "FRAC", label: "Fractionnement", val: vals.FRAC },
+          { key: "CAEX", label: "CAEX", val: vals.CAEX },
+          { key: "CAMA", label: "CAMA", val: vals.CAMA },
+          { key: "FRAC", label: "CA-FRAC", val: vals.FRAC },
+          { key: "CET", label: "CET", val: vals.CET },
         ],
       },
       {
         cls: "card-rtt",
-        title: "RTT, repos et temps partiel",
+        title: "RTT, repos et récupérations",
         items: [
-          { key: "RT", label: "RTT (RT)", val: vals.RT },
+          { key: "RTT", label: "RTT", val: vals.RTT },
           { key: "JOP", label: "Jours d'option (JOP)", val: vals.JOP },
           { key: "RC", label: "Repos compensateur (RC)", val: vals.RC },
+          { key: "REC", label: "Récupération crédit heures (REC)", val: vals.REC },
+          { key: "RJOP", label: "Récupération JOP férié (RJOP)", val: vals.RJOP },
+          { key: "RHN", label: "Récupération heures de nuit (RHN)", val: vals.RHN },
+          { key: "JSOL", label: "Journée de solidarité (JSOL)", val: vals.JSOL },
           { key: "TP", label: "Temps partiel (TP)", val: vals.TP },
         ],
       },
       {
         cls: "card-abs",
-        title: "Absences autorisées et maladie",
+        title: "Absences autorisées, santé et parentalité",
         items: [
           { key: "ASA", label: "ASA", val: vals.ASA },
-          { key: "AM", label: "Arrêt maladie (AM)", val: vals.AM },
+          { key: "MO", label: "Maladie ordinaire (MO)", val: vals.MO },
+          { key: "CM", label: "Congé maternité (CM)", val: vals.CM },
+          { key: "CPAT", label: "Congé paternité (CPAT)", val: vals.CPAT },
+          { key: "ADOP", label: "Congé d'adoption (ADOP)", val: vals.ADOP },
         ],
       },
       {
@@ -829,14 +865,14 @@ async function loadAgentContext(fallbackAgents) {
         title: "Astreintes",
         items: [
           { key: "ASEN", label: "Astreinte encadrant (ASEN)", val: vals.ASEN },
-          { key: "ASIE", label: "Astreinte IE (ASIE)", val: vals.ASIE },
+          { key: "ASIE", label: "Astreinte technique (ASIE)", val: vals.ASIE },
         ],
       },
       {
         cls: "card-tel",
         title: "Télétravail et formation",
         items: [
-          { key: "JTEL", label: "Télétravail (JTEL)", val: vals.JTEL },
+          { key: "TT_FLOT", label: "Télétravail Flottant (TT_FLOT)", val: vals.TT_FLOT },
           { key: "FORM", label: "Formation (FORM)", val: vals.FORM },
         ],
       },

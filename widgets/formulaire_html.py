@@ -24,21 +24,30 @@ CASE_VIDE_LABEL = "Présence exceptionnelle — Revenir à présent"
 
 MOTIFS_CONGES_OPTIONS = [
     (CASE_VIDE_CODE, CASE_VIDE_LABEL),
-    ("CA", "CA — Congé annuel"),
-    ("CA n-1", "CA n-1 — Congé annuel N-1"),
-    ("RT", "RT — RTT"),
-    ("FRAC", "FRAC — Fractionnement"),
+    ("CA", "CA — Congés annuels"),
+    ("CAEX", "CAEX — Report exceptionnel CA"),
+    ("CAMA", "CAMA — Congé annuel Report Maladie"),
+    ("FRAC", "FRAC — CA-FRAC"),
+    ("CET", "CET — Congés sur CET"),
+    ("RTT", "RTT — RTT"),
     ("RH", "RH — Repos hebdomadaire"),
-    ("JOP", "JOP — Jour d'option"),
+    ("JOP", "JOP — Jour d'Option"),
     ("RC", "RC — Repos compensateur"),
-    ("JTEL", "JTEL — Télétravail (validé d'office)"),
-    ("ASA", "ASA — Autorisation spéciale d'absence"),
-    ("AM", "AM — Arrêt maladie"),
+    ("REC", "REC — Récupération sur crédit heures"),
+    ("RJOP", "RJOP — Récupération Jour Option Férié"),
+    ("RHN", "RHN — Récupération heures de nuit"),
+    ("JSOL", "JSOL — Journée de solidarité"),
+    ("TT_FLOT", "TT_FLOT — Télétravail Flottant (validé d'office)"),
+    ("ASA", "ASA — Autorisation Spéciale d'Absence"),
+    ("MO", "MO — Maladie ordinaire"),
+    ("CM", "CM — Congé maternité"),
+    ("CPAT", "CPAT — Congé paternité"),
+    ("ADOP", "ADOP — Congé d'adoption"),
     ("TP", "TP — Temps partiel"),
 ]
 
 CONGES_NECESSITANT_VALIDATION = [
-    "CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP",
+    "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA", "MO", "CM", "CPAT", "ADOP", "TP",
 ]
 
 WE_FERIES_NECESSITANT_VALIDATION = [
@@ -96,15 +105,24 @@ ACTIVITE_FAMILLES_ORDRE = (
 
 DEMANDE_TILE_COLORS = {
     "CA": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
-    "CA N-1": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
-    "RT": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
+    "CAEX": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
+    "CAMA": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
     "FRAC": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
+    "CET": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
+    "RTT": {"bg": "#f3d9fa", "fg": "#70208a", "bd": "#d8b4fe"},
     "RH": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
     "JOP": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
     "RC": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
-    "JTEL": {"bg": "#c5f6fa", "fg": "#0e7490", "bd": "#67e8f9"},
+    "REC": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
+    "RJOP": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
+    "RHN": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
+    "JSOL": {"bg": "#ffe8cc", "fg": "#c2410c", "bd": "#fdba74"},
+    "TT_FLOT": {"bg": "#c5f6fa", "fg": "#0e7490", "bd": "#67e8f9"},
     "ASA": {"bg": "#fce4ec", "fg": "#ad1457", "bd": "#f9a8d4"},
-    "AM": {"bg": "#ffebee", "fg": "#b71c1c", "bd": "#fca5a5"},
+    "MO": {"bg": "#ffebee", "fg": "#b71c1c", "bd": "#fca5a5"},
+    "CM": {"bg": "#ffebee", "fg": "#b71c1c", "bd": "#fca5a5"},
+    "CPAT": {"bg": "#ffebee", "fg": "#b71c1c", "bd": "#fca5a5"},
+    "ADOP": {"bg": "#ffebee", "fg": "#b71c1c", "bd": "#fca5a5"},
     "TP": {"bg": "#f1f5f9", "fg": "#334155", "bd": "#cbd5e1"},
     "FORM": {"bg": "#e8eaf6", "fg": "#283593", "bd": "#c5cae9"},
     "FORMATION": {"bg": "#e8eaf6", "fg": "#283593", "bd": "#c5cae9"},
@@ -1223,7 +1241,7 @@ const DEFAULT_FERIES_2027 = new Map([
   ["2027-12-25", "Noël"],
 ]);
 
-const MOTIFS_SANS_INCLURE_WE = new Set(["CA", "CA N-1", "RT", "FRAC", "JOP", "JTEL", "TP", "ASA"]);
+const MOTIFS_SANS_INCLURE_WE = new Set(["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "TP", "ASA"]);
 const MOTIFS_WE_AUTO = new Set(["ST", "DT", "JFT", "ASEN", "ASIE"]);
 const JOURS_FR = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
 
@@ -1581,7 +1599,7 @@ function planRecurrenceDates(params) {
   const readyDates = [];
   const eventConflicts = [];
   const skipped = { feries: [], jop: [], tp: [], existants: [], evenements: [] };
-  const neutralCells = new Set(["", "RH", "1/2 RH", "JF", "JOP", "1/2 JOP", "TP", "1/2 TP"]);
+  const neutralCells = new Set(["", "Repos", "REPOS", "RH", "1/2 RH", "JF", "JOP", "1/2 JOP", "TP", "1/2 TP"]);
 
   const candidates = collectCandidateDays(debDay, finDay, freq, selectedDows);
   for (const d of candidates) {
@@ -2776,7 +2794,7 @@ __COMMON_JS_HELPERS__
       }
     } else {
       const includeOff = inclureWeCheckbox.checked || MOTIFS_WE_AUTO.has(normMotif);
-      const preserveCycle = activeTab === "conge" && isMulti && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
+      const preserveCycle = activeTab === "conge" && isMulti && ["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA"].includes(normMotif);
       let posedHalf = 0;
       let weExcluded = 0;
       const feriesExcluded = [];
@@ -2896,7 +2914,7 @@ __COMMON_JS_HELPERS__
       const showPreservHint = activeTab === "conge"
         && !enableRecurrence.checked
         && debDay !== null && finDay !== null && finDay > debDay
-        && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
+        && ["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA"].includes(normMotif);
       hintMultiJopTp.classList.toggle("hidden", !showPreservHint);
     }
     recurrenceWrap.classList.toggle("hidden", !showRecurrence);

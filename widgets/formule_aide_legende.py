@@ -13,18 +13,28 @@ FORMULE_AIDE_LEGENDE_HTML = '''import html
 codes = list(Referentiel_Codes.lookupRecords(sort_by="id"))
 
 PASTEL_PALETTE = {
+    "REPOS": ("#fff4e6", "#d9480f"),
     "JF": ("#d0ebff", "#1864ab"),
-    "RH": ("#ffe8cc", "#d9480f"),
-    "JOP": ("#ffe8cc", "#d9480f"),
-    "RC": ("#ffe8cc", "#d9480f"),
+    "RH": ("#ffe8cc", "#c2410c"),
+    "JOP": ("#ffe8cc", "#c2410c"),
+    "RC": ("#ffe8cc", "#c2410c"),
+    "REC": ("#ffe8cc", "#c2410c"),
+    "RJOP": ("#ffe8cc", "#c2410c"),
+    "RHN": ("#ffe8cc", "#c2410c"),
+    "JSOL": ("#ffe8cc", "#c2410c"),
     "CA": ("#f3d9fa", "#862e9c"),
-    "CA N-1": ("#f3d9fa", "#862e9c"),
+    "CAEX": ("#f3d9fa", "#862e9c"),
+    "CAMA": ("#f3d9fa", "#862e9c"),
     "FRAC": ("#f3d9fa", "#862e9c"),
-    "RT": ("#f3d9fa", "#862e9c"),
+    "CET": ("#f3d9fa", "#862e9c"),
+    "RTT": ("#f3d9fa", "#862e9c"),
     "ASA": ("#fce4ec", "#ad1457"),
-    "AM": ("#ffebee", "#b71c1c"),
+    "MO": ("#ffebee", "#b71c1c"),
+    "CM": ("#ffebee", "#b71c1c"),
+    "CPAT": ("#ffebee", "#b71c1c"),
+    "ADOP": ("#ffebee", "#b71c1c"),
     "TP": ("#f1f5f9", "#334155"),
-    "JTEL": ("#c5f6fa", "#0c8599"),
+    "TT_FLOT": ("#c5f6fa", "#0c8599"),
     "FORM": ("#e8eaf6", "#283593"),
     "RS": ("#e9ecef", "#495057"),
     "RCM": ("#e9ecef", "#495057"),
@@ -52,9 +62,9 @@ def _style_pastille(base_code, couleur_brute):
             pass
     return ("#f1f3f5", "#212529")
 
-codes_conges = ["CA", "CA N-1", "FRAC", "RT", "RH", "JOP", "RC", "JF"]
-codes_absences = ["ASA", "AM", "TP"]
-codes_activites = ["JTEL", "FORM", "RS", "RCM"]
+codes_conges = ["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "REPOS", "JF"]
+codes_absences = ["ASA", "MO", "CM", "CPAT", "ADOP", "TP"]
+codes_activites = ["TT_FLOT", "FORM", "RS", "RCM"]
 codes_astreintes = ["ST", "DT", "JFT", "ASIE", "ASEN"]
 
 ordre_par_famille = {
@@ -114,7 +124,7 @@ for idx, c in enumerate(codes):
 familles = [
     ("conges", "Congés et repos", "Congés annuels, RTT, repos de cycle ou compensateurs et jours fériés.", []),
     ("absences", "Absences autorisées, maladie et temps partiel", "Autorisations spéciales d'absence, arrêts maladie et temps partiel.", []),
-    ("activites", "Télétravail, formations et activités", "Télétravail, formations, réunions et activités de service. Une activité paramétrée en « Compté absent » retranche l'agent des effectifs présents (journée ou demi-journée) tout en restant une déclaration directe sans validation hiérarchique.", []),
+    ("activites", "Télétravail, formations et activités", "Télétravail (TT_FLOT, affiché TT dans les cellules étroites du planning annuel), formations, réunions et activités de service. Une activité paramétrée en « Compté absent » retranche l'agent des effectifs présents (journée ou demi-journée) tout en restant une déclaration directe sans validation hiérarchique.", []),
     ("astreintes_we", "Astreintes et week-ends travaillés", "Samedis, dimanches ou jours fériés travaillés (ST, DT, JFT : soumis à arbitrage gestionnaire y compris en période de prévisionnel) et périodes d'astreinte (ASEN, ASIE : déclaration directe hors validation).", []),
 ]
 
@@ -384,7 +394,7 @@ body {{
       </div>
       <div class="guide-card">
         <h3>5. JOP, temps partiel et navigation</h3>
-        <p>Sur plusieurs jours consécutifs, un congé (CA, RT, FRAC, RC, ASA) conserve automatiquement vos JOP et vos demi-journées de temps partiel récurrent. Un JOP ou un temps partiel issu de votre rythme automatique ne se supprime pas comme une saisie manuelle : pour travailler ponctuellement ce créneau, cliquez sur la case puis sur le bouton d'annulation ponctuelle dans le panneau latéral. En haut du planning, filtrez par implantation (si le service est multi-sites) ou accédez directement à un mois ou à Aujourd'hui.</p>
+        <p>Sur plusieurs jours consécutifs, un congé (CA, CAEX, CAMA, FRAC, CET, RTT, RC, REC, RJOP, RHN, JSOL, ASA) conserve automatiquement vos JOP et vos demi-journées de temps partiel récurrent. Un JOP ou un temps partiel issu de votre rythme automatique ne se supprime pas comme une saisie manuelle : pour travailler ponctuellement ce créneau, cliquez sur la case puis sur le bouton d'annulation ponctuelle dans le panneau latéral. En haut du planning, filtrez par implantation (si le service est multi-sites) ou accédez directement à un mois ou à Aujourd'hui.</p>
       </div>
       <div class="guide-card">
         <h3>6. Rejoindre une opération collective</h3>
@@ -403,32 +413,48 @@ body {{
 
 REFERENTIEL_HARMONISATION = {
     "JF": ("Jour férié", "Jour férié"),
+    "Repos": ("Repos samedi dimanche", "Repos automatique des samedis et dimanches non travaillés"),
     "JFT": ("Jour férié travaillé", "Jour férié travaillé"),
     "ST": ("Samedi travaillé", "Samedi travaillé"),
     "DT": ("Dimanche travaillé", "Dimanche travaillé"),
-    "RH": ("Repos hebdomadaire", "Repos hebdomadaire"),
-    "1/2 RH": ("Demi-journée de repos hebdomadaire", "Demi-journée de repos hebdomadaire"),
-    "ASIE": ("Astreinte IE", "Astreinte inspecteur de l'environnement"),
-    "ASEN": ("Astreinte encadrant", "Astreinte encadrement"),
-    "CA": ("Congé annuel", "Journée complète de congé annuel"),
-    "1/2 CA": ("Demi-journée de congé annuel", "Demi-journée de congé annuel"),
-    "CA n-1": ("Reliquat de congé annuel", "Congé annuel reporté de l'année précédente"),
-    "FRAC": ("Congé de fractionnement", "Journée supplémentaire de fractionnement"),
-    "RT": ("Congé RTT", "Réduction du temps de travail"),
-    "1/2 RT": ("Demi-journée de congé RTT", "Demi-journée de congé RTT"),
+    "RH": ("Repos hebdomadaire", "Repos hebdomadaire décalé (jour ouvré posé à la place du samedi ou dimanche)"),
+    "1/2 RH": ("Demi-journée de repos hebdomadaire", "Demi-journée de repos hebdomadaire décalé"),
+    "ASIE": ("Astreinte technique", "Astreinte opérationnelle"),
+    "ASEN": ("Astreinte encadrant", "Astreinte d'encadrement"),
+    "CA": ("Congés annuels", "Journée complète de congés annuels"),
+    "1/2 CA": ("Demi-journée de congés annuels", "Demi-journée de congés annuels"),
+    "CAEX": ("Report exceptionnel CA", "Report exceptionnel de congés annuels"),
+    "1/2 CAEX": ("Demi-journée de report exceptionnel CA", "Demi-journée de report exceptionnel de congés annuels"),
+    "CAMA": ("Congé annuel Report Maladie", "Report de congés annuels suite à maladie"),
+    "1/2 CAMA": ("Demi-journée de congé annuel Report Maladie", "Demi-journée de report de congés annuels suite à maladie"),
+    "FRAC": ("CA-FRAC", "Congé de fractionnement (CA-FRAC)"),
+    "1/2 FRAC": ("Demi-journée de CA-FRAC", "Demi-journée de congé de fractionnement (CA-FRAC)"),
+    "CET": ("Congés sur CET", "Congé annuel pris sur compte épargne-temps (CET)"),
+    "RTT": ("RTT", "Réduction du temps de travail"),
+    "1/2 RTT": ("Demi-journée de RTT", "Demi-journée de réduction du temps de travail"),
     "RC": ("Repos compensateur", "Repos compensateur"),
     "1/2 RC": ("Demi-journée de repos compensateur", "Demi-journée de repos compensateur"),
-    "JTEL": ("Télétravail", "Journée complète de télétravail"),
-    "1/2 JTEL": ("Demi-journée de télétravail", "Demi-journée de télétravail"),
+    "REC": ("Récupération sur crédit heures", "Récupération sur crédit d'heures"),
+    "1/2 REC": ("Demi-journée de récupération sur crédit heures", "Demi-journée de récupération sur crédit d'heures"),
+    "RJOP": ("Récupération Jour Option Férié", "Récupération de jour d'option férié"),
+    "1/2 RJOP": ("Demi-journée de récupération Jour Option Férié", "Demi-journée de récupération de jour d'option férié"),
+    "RHN": ("Récupération heures de nuit", "Récupération d'heures de nuit"),
+    "1/2 RHN": ("Demi-journée de récupération heures de nuit", "Demi-journée de récupération d'heures de nuit"),
+    "JSOL": ("Journée de solidarité", "Journée de solidarité"),
+    "TT_FLOT": ("Télétravail Flottant", "Journée complète de télétravail flottant (affiché TT dans le planning annuel)"),
+    "1/2 TT_FLOT": ("Demi-journée de télétravail flottant", "Demi-journée de télétravail flottant (affiché 1/2 TT dans le planning annuel)"),
     "RS": ("Réunion de service", "Réunion de service"),
-    "JOP": ("Jour d'option", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
+    "JOP": ("Jour d'Option", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
     "1/2 JOP": ("Demi-journée d'option", "Demi-journée d'option"),
-    "RCM": ("Réunion du comité managérial", "Réunion du comité managérial"),
+    "RCM": ("Réunion d'encadrement", "Réunion de coordination ou d'encadrement"),
     "FORM": ("Formation reçue", "Formation suivie par l'agent"),
-    "ASA": ("Autorisation spéciale d'absence", "Autorisation spéciale d'absence"),
+    "ASA": ("Autorisation Spéciale d'Absence", "Autorisation spéciale d'absence"),
     "1/2 ASA": ("Demi-journée d'ASA", "Demi-journée d'autorisation spéciale d'absence"),
-    "AM": ("Arrêt maladie", "Arrêt maladie"),
-    "1/2 AM": ("Demi-journée d'arrêt maladie", "Demi-journée d'arrêt maladie"),
+    "MO": ("Maladie ordinaire", "Congé de maladie ordinaire"),
+    "1/2 MO": ("Demi-journée de maladie ordinaire", "Demi-journée de maladie ordinaire"),
+    "CM": ("Congé maternité", "Congé de maternité"),
+    "CPAT": ("Congé paternité", "Congé de paternité et d'accueil de l'enfant"),
+    "ADOP": ("Congé d'adoption", "Congé d'adoption"),
     "TP": ("Temps partiel", "Absence liée au temps partiel"),
     "1/2 TP": ("Demi-journée de temps partiel", "Demi-journée d'absence liée au temps partiel"),
 }

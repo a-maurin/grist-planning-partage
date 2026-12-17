@@ -71,39 +71,53 @@ def _resolve_grist_credentials(api_url=None, api_key=None):
 AGENTS = [{"id": a["Code"], "name": a["Nom"]} for a in AGENTS_INITIAUX]
 
 ABSENCE_CODES = {
-    "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC", "RR", "1/2 RR",
-    "CA", "1/2 CA", "CA N-1", "CA n-1", "FRAC", "RT", "1/2 RT", "JF",
-    "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"
+    "Repos", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC",
+    "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
+    "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA",
+    "FRAC", "1/2 FRAC", "CET", "RTT", "1/2 RTT", "JF",
+    "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
 }
 
 VALID_DAY_CODES = {
-    "ST", "DT", "JFT", "RC", "1/2 RC", "RH", "1/2 RH", "JOP", "1/2 JOP", "FRAC",
-    "ASIE", "ASEN", "JTEL", "1/2 JTEL", "FORM",
-    "CA", "1/2 CA", "RT", "1/2 RT", "JF",
-    "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP",
-    "RS", "RCM"
+    "Repos", "ST", "DT", "JFT", "RC", "1/2 RC", "RH", "1/2 RH", "JOP", "1/2 JOP",
+    "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
+    "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
+    "ASIE", "ASEN", "TT_FLOT", "1/2 TT_FLOT", "FORM",
+    "CA", "1/2 CA", "RTT", "1/2 RTT", "JF",
+    "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
+    "RS", "RCM",
 }
 
 # Nuancier flashy contrasté pour une vision d'ensemble immédiate
 FLASHY_PALETTE = {
+    "Repos": "FFE0B2",    # Orange très pâle (week-end automatique)
     "JF": "2196F3",       # Bleu azur franc
     "RH": "FFA726",       # Orange chaud
     "1/2 RH": "FFA726",
     "JOP": "FF9800",      # Orange chaud franc (3ème RH)
     "1/2 JOP": "FF9800",
-    "RR": "FFA726",
-    "1/2 RR": "FFA726",
+    "REC": "FFA726",
+    "1/2 REC": "FFA726",
+    "RJOP": "FF9800",
+    "1/2 RJOP": "FF9800",
+    "RHN": "FFA726",
+    "1/2 RHN": "FFA726",
+    "JSOL": "FFA726",
     "RC": "FFA726",
     "1/2 RC": "FFA726",
     "CA": "AB47BC",       # Violet vif
     "1/2 CA": "AB47BC",
-    "CA N-1": "AB47BC",
-    "CA n-1": "AB47BC",
+    "CAEX": "AB47BC",
+    "1/2 CAEX": "AB47BC",
+    "CAMA": "AB47BC",
+    "1/2 CAMA": "AB47BC",
     "FRAC": "AB47BC",
-    "RT": "8E24AA",       # Violet soutenu
-    "1/2 RT": "8E24AA",
-    "JTEL": "00BCD4",     # Turquoise vif
-    "1/2 JTEL": "00BCD4",
+    "1/2 FRAC": "AB47BC",
+    "CET": "AB47BC",
+    "RTT": "8E24AA",      # Violet soutenu
+    "1/2 RTT": "8E24AA",
+    "TT_FLOT": "00BCD4",  # Turquoise vif
+    "1/2 TT_FLOT": "00BCD4",
     "ASIE": "FDD835",     # Jaune d'or soutenu
     "ASEN": "FDD835",
     "ST": "43A047",       # Vert franc
@@ -114,8 +128,11 @@ FLASHY_PALETTE = {
     "FORM": "3F51B5",     # Bleu indigo (formation reçue)
     "ASA": "EC407A",      # Rose franc (autorisation spéciale d'absence)
     "1/2 ASA": "EC407A",
-    "AM": "D32F2F",       # Rouge vif (arrêt maladie)
-    "1/2 AM": "D32F2F",
+    "MO": "D32F2F",       # Rouge vif (maladie ordinaire)
+    "1/2 MO": "D32F2F",
+    "CM": "D32F2F",
+    "CPAT": "D32F2F",
+    "ADOP": "D32F2F",
     "TP": "64748B",       # Gris bleuté (temps partiel)
     "1/2 TP": "64748B",
     "DEFAULT": "FFFFFF"
@@ -124,9 +141,9 @@ FLASHY_PALETTE = {
 PASTEL_PALETTE = FLASHY_PALETTE
 
 DARK_BACKGROUNDS = {
-    "JF", "CA", "1/2 CA", "CA N-1", "CA n-1", "FRAC", "RT", "1/2 RT",
-    "ST", "DT", "JFT", "RS", "RCM",
-    "FORM", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"
+    "JF", "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
+    "RTT", "1/2 RTT", "ST", "DT", "JFT", "RS", "RCM",
+    "FORM", "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
 }
 
 BOLD_FONT = Font(name='Arial', size=10, bold=True)
@@ -150,10 +167,10 @@ CENTER = Alignment(horizontal='center', vertical='center')
 WRAP_ALIGNMENT = Alignment(horizontal='center', vertical='center', wrap_text=True)
 
 PENDING_DEFAULT_CODES = ("ST", "DT", "JFT")
-CONFIDENTIAL_PENDING_CODES = {"AM", "1/2 AM", "ASA", "1/2 ASA"}
+CONFIDENTIAL_PENDING_CODES = {"MO", "1/2 MO", "CM", "CPAT", "ADOP", "ASA", "1/2 ASA"}
 PENDING_WE_AUTO_CODES = {"ST", "DT", "JFT", "ASEN", "ASIE"}
 PENDING_GREEN_CODES = {"ST", "DT", "JFT"}
-PENDING_OVERRIDABLE_REST_CODES = {"RH", "JF"}
+PENDING_OVERRIDABLE_REST_CODES = {"REPOS", "RH", "JF"}
 
 PENDING_GREEN_FILL = PatternFill(start_color="E8F5E9", end_color="E8F5E9", fill_type="solid")
 PENDING_OTHER_FILL = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
@@ -172,6 +189,13 @@ PENDING_OTHER_BORDER = Border(
     bottom=Side(style='dashed', color='6B7280'),
 )
 PENDING_LEGEND_TEXT = "Code ? (italique, bordure en tirets) : demande en attente d'arbitrage, incluse dans les effectifs et la synthèse"
+
+
+def format_planning_cell_display(val):
+    """Abrège TT_FLOT en TT (et 1/2 TT_FLOT en 1/2 TT) pour l'affichage dans les grilles Excel."""
+    if not val:
+        return ""
+    return re.sub(r'\bTT_FLOT\b', 'TT', str(val), flags=re.IGNORECASE)
 
 
 def _get_pending_style(code):
@@ -224,7 +248,7 @@ def extract_valid_code(raw_text, date=None, is_ferie=False):
         return "RCM"
 
     pattern = re.compile(
-        r'(^|\b|\s)(1/2\s*RH|1/2\s*JOP|1/2\s*RC|1/2\s*CA|1/2\s*RT|1/2\s*JTEL|1/2\s*RR|1/2\s*ASA|1/2\s*AM|1/2\s*TP|ST|DT|JFT|RC|RECUP|RH|JOP|RR|FRAC|ASIE|ASEN|JTEL|FORM|ASA|AM|TP|CA|RT|JF|RS|RCM)(\b|\s|$)',
+        r'(^|\b|\s)(1/2\s*RH|1/2\s*JOP|1/2\s*RC|1/2\s*REC|1/2\s*RJOP|1/2\s*RHN|1/2\s*CAEX|1/2\s*CAMA|1/2\s*FRAC|1/2\s*CA|1/2\s*RTT|1/2\s*TT_FLOT|1/2\s*ASA|1/2\s*MO|1/2\s*TP|REPOS|ST|DT|JFT|RC|RECUP|REC|RJOP|RHN|JSOL|RH|JOP|CAEX|CAMA|FRAC|CET|ASIE|ASEN|TT_FLOT|FORM|ASA|MO|CM|CPAT|ADOP|TP|CA|RTT|JF|RS|RCM)(\b|\s|$)',
         re.IGNORECASE
     )
     match = pattern.search(text_norm)
@@ -762,13 +786,13 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
             c_m.alignment = CENTER
             p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
             if _can_override_with_pending(matin_code, p_m):
-                c_m.value = f"{p_m} ?"
+                c_m.value = format_planning_cell_display(f"{p_m} ?")
                 p_fill, p_font, p_border = _get_pending_style(p_m)
                 c_m.fill = p_fill
                 c_m.font = p_font
                 c_m.border = p_border
             elif matin_code:
-                c_m.value = matin_code
+                c_m.value = format_planning_cell_display(matin_code)
                 c_m.border = THIN_BORDER
                 col_m = FLASHY_PALETTE.get(matin_code, "FFFFFF")
                 c_m.fill = PatternFill(start_color=col_m, end_color=col_m, fill_type="solid")
@@ -783,13 +807,13 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
             c_a.alignment = CENTER
             p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
             if _can_override_with_pending(apres_code, p_a):
-                c_a.value = f"{p_a} ?"
+                c_a.value = format_planning_cell_display(f"{p_a} ?")
                 p_fill, p_font, p_border = _get_pending_style(p_a)
                 c_a.fill = p_fill
                 c_a.font = p_font
                 c_a.border = p_border
             elif apres_code:
-                c_a.value = apres_code
+                c_a.value = format_planning_cell_display(apres_code)
                 c_a.border = THIN_BORDER
                 col_a = FLASHY_PALETTE.get(apres_code, "FFFFFF")
                 c_a.fill = PatternFill(start_color=col_a, end_color=col_a, fill_type="solid")
@@ -905,7 +929,14 @@ def calculate_pending_totals(df, agents, pending_demands=None, codes=PENDING_DEF
 
 
 def create_synthesis(ws, df, agents, start_row, pending_demands=None):
-    types = ["ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "JF", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC", "JTEL", "1/2 JTEL", "CA", "1/2 CA", "FRAC", "RT", "1/2 RT", "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP"]
+    types = [
+        "ST", "DT", "JFT", "ASEN", "ASIE", "FORM", "JF", "Repos",
+        "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC",
+        "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
+        "TT_FLOT", "1/2 TT_FLOT",
+        "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
+        "RTT", "1/2 RTT", "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
+    ]
     totals = calculate_totals(df, agents, pending_demands=pending_demands)
     pending_totals = calculate_pending_totals(df, agents, pending_demands=pending_demands)
     ws.cell(row=start_row, column=1, value="Type de jour").font = BOLD_FONT
@@ -1067,7 +1098,7 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
 
                     if code:
                         code_str = str(code).strip()
-                        cell_obj.value = code_str
+                        cell_obj.value = format_planning_cell_display(code_str)
                         if "\n" in code_str:
                             cell_obj.fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
                             cell_obj.font = Font(name='Arial', size=10, bold=True, color="FFFFFF")
@@ -1093,14 +1124,14 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                     else:
                         code_str = f"{p_m} ?\n{p_a} ?"
                         primary = p_m
-                    cell_obj.value = code_str
+                    cell_obj.value = format_planning_cell_display(code_str)
                     p_fill, p_font, p_border = _get_pending_style(primary)
                     cell_obj.fill = p_fill
                     cell_obj.font = p_font
                     cell_obj.border = p_border
                 else:
-                    left_lbl = eff_matin if eff_matin else f"{p_m} ?"
-                    right_lbl = eff_aprem if eff_aprem else f"{p_a} ?"
+                    left_lbl = format_planning_cell_display(eff_matin if eff_matin else f"{p_m} ?")
+                    right_lbl = format_planning_cell_display(eff_aprem if eff_aprem else f"{p_a} ?")
                     cell_obj.value = f"{left_lbl}\n{right_lbl}"
                     val_code = eff_matin or eff_aprem
                     pend_code = p_m or p_a

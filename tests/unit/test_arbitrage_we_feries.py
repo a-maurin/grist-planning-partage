@@ -222,7 +222,7 @@ def test_etat_agents_exclut_st_dt_jft_en_attente_ou_refuses():
     }
     raw = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": samedi, "Est_Ferie": False, "Jour": "Samedi"}, env)
     etat = json.loads(raw)
-    assert etat["AM"] == ["RH", "RH"]
+    assert etat["AM"] == ["Repos", "Repos"]
     assert etat["BD"] == ["ST", "ST"]
 
 

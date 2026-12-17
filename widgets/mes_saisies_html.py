@@ -956,7 +956,7 @@ def generer_widget_mes_saisies(agents_choices=None):
     showModalError(null);
   }
 
-  const BULK_DELETABLE_MOTIFS = new Set(["CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "JTEL", "ASA", "AM", "TP"]);
+  const BULK_DELETABLE_MOTIFS = new Set(["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "ASA", "MO", "CM", "CPAT", "ADOP", "TP"]);
 
   function getDeletableJtelRows(fromDay, dowFilter, motifFilter) {
     const targetAgent = selectedAgentFilter && selectedAgentFilter !== "__ALL__"

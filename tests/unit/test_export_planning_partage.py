@@ -245,3 +245,41 @@ def test_pending_overrides_default_rh_and_jf_and_updates_counters(tmp_path):
     assert totals["Alice MARTIN"]["ST"] == 1
     assert totals["Alice MARTIN"]["JF"] == 0
     assert totals["Alice MARTIN"]["RH"] == 0
+
+
+def test_format_planning_cell_display_tt_flot_et_repos_we(tmp_path):
+    """Vérifie l'abréviation TT_FLOT -> TT dans les grilles et la gestion de Repos en week-end."""
+    assert epp.format_planning_cell_display("TT_FLOT") == "TT"
+    assert epp.format_planning_cell_display("1/2 TT_FLOT") == "1/2 TT"
+    assert epp.format_planning_cell_display("TT_FLOT ?") == "TT ?"
+    assert epp.PENDING_OVERRIDABLE_REST_CODES == {"REPOS", "RH", "JF"}
+    assert {"MO", "1/2 MO", "CM", "CPAT", "ADOP", "ASA", "1/2 ASA"} == epp.CONFIDENTIAL_PENDING_CODES
+    assert epp._can_override_with_pending("Repos", "ST") is True
+
+    df = [
+        {
+            "Date": datetime.datetime(2026, 5, 2),  # Samedi avec Repos auto
+            "Operations": "",
+            "Alice MARTIN_Matin": "Repos",
+            "Alice MARTIN_AprèsMidi": "Repos",
+        },
+        {
+            "Date": datetime.datetime(2026, 5, 4),  # Lundi en TT_FLOT
+            "Operations": "",
+            "Alice MARTIN_Matin": "TT_FLOT",
+            "Alice MARTIN_AprèsMidi": "1/2 TT_FLOT",
+        },
+    ]
+    out = tmp_path / "export_tt_repos.xlsx"
+    epp.create_planning_partage_final(df, ["Alice MARTIN"], str(out), vacances_list=[], pending_demands={})
+    wb = openpyxl.load_workbook(out)
+    ws_lin = wb["Planning_partage"]
+    assert ws_lin["D3"].value == "Repos"
+    assert ws_lin["D4"].value == "TT"
+    assert ws_lin["E4"].value == "1/2 TT"
+    # La synthèse conserve TT_FLOT / 1/2 TT_FLOT
+    ws_syn = wb["Synthese_annuelle"]
+    syn_labels = [ws_syn.cell(row=r, column=1).value for r in range(1, ws_syn.max_row + 1)]
+    assert "TT_FLOT" in syn_labels
+    assert "1/2 TT_FLOT" in syn_labels
+    assert "Repos" in syn_labels

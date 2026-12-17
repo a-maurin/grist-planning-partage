@@ -109,6 +109,7 @@ for d in all_demandes:
         cur_dt += one_day
 
 COLOR_MAP = {
+    "REPOS": "bc-repos",
     "JF": "bc-jf",
     "RH": "bc-rh",
     "1/2 RH": "bc-rh",
@@ -116,8 +117,15 @@ COLOR_MAP = {
     "1/2 JOP": "bc-rh",
     "RC": "bc-rh",
     "1/2 RC": "bc-rh",
-    "JTEL": "bc-jt",
-    "1/2 JTEL": "bc-jt",
+    "REC": "bc-rh",
+    "1/2 REC": "bc-rh",
+    "RJOP": "bc-rh",
+    "1/2 RJOP": "bc-rh",
+    "RHN": "bc-rh",
+    "1/2 RHN": "bc-rh",
+    "JSOL": "bc-rh",
+    "TT_FLOT": "bc-jt",
+    "1/2 TT_FLOT": "bc-jt",
     "RS": "bc-rs",
     "RCM": "bc-rs",
     "ST": "bc-st",
@@ -127,18 +135,24 @@ COLOR_MAP = {
     "ASEN": "bc-as",
     "CA": "bc-ca",
     "1/2 CA": "bc-ca",
-    "CA N-1": "bc-ca",
-    "1/2 CA N-1": "bc-ca",
-    "RT": "bc-ca",
-    "1/2 RT": "bc-ca",
+    "CAEX": "bc-ca",
+    "1/2 CAEX": "bc-ca",
+    "CAMA": "bc-ca",
+    "1/2 CAMA": "bc-ca",
     "FRAC": "bc-ca",
     "1/2 FRAC": "bc-ca",
+    "CET": "bc-ca",
+    "RTT": "bc-ca",
+    "1/2 RTT": "bc-ca",
     "FORM": "bc-fo",
     "FORMATION": "bc-fo",
     "ASA": "bc-aa",
     "1/2 ASA": "bc-aa",
-    "AM": "bc-am",
-    "1/2 AM": "bc-am",
+    "MO": "bc-am",
+    "1/2 MO": "bc-am",
+    "CM": "bc-am",
+    "CPAT": "bc-am",
+    "ADOP": "bc-am",
     "TP": "bc-tp",
     "1/2 TP": "bc-tp",
 }
@@ -221,19 +235,24 @@ def badge(c, is_full=False, title="", dt_ctx=None):
         if not ev_info:
             ev_info = events_info_map.get(str(c).strip()) or events_info_map.get(u)
         
+        display_c = "TT" if u == "TT_FLOT" else ("1/2 TT" if u == "1/2 TT_FLOT" else str(c))
         if ev_info:
             cls_color = ev_info[0]
             resolved_title = title or ev_info[1]
         else:
             cls_color = COLOR_MAP.get(u, "bc-df")
-            resolved_title = title
+            if u in ("TT_FLOT", "1/2 TT_FLOT"):
+                tt_info = "TT_FLOT — Télétravail Flottant"
+                resolved_title = f"{tt_info}\\n{title}" if title else tt_info
+            else:
+                resolved_title = title
 
-        title_text = resolved_title or (c if len(str(c)) > 6 else "")
+        title_text = resolved_title or (str(c) if len(display_c) > 6 else "")
         t_attr = f' title="{escape_text(title_text)}"' if title_text else ""
-        classes = ["b", "bf" if is_full else "bh", "bw" if len(str(c)) > 6 else "bi", cls_color]
+        classes = ["b", "bf" if is_full else "bh", "bw" if len(display_c) > 6 else "bi", cls_color]
         if title_text:
             classes.append("ch")
-        res = f'<span class="{" ".join(classes)}"{t_attr}>{escape_text(c)}</span>'
+        res = f'<span class="{" ".join(classes)}"{t_attr}>{escape_text(display_c)}</span>'
         badge_cache[key] = res
     return res
 
@@ -318,7 +337,8 @@ body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "S
 .sm { color: #adb5bd; }
 .smo { color: #adb5bd; font-size: 10px; }
 .bc-jf { background-color: #d0ebff; color: #1864ab; }
-.bc-rh { background-color: #ffe8cc; color: #d9480f; }
+.bc-repos { background-color: #fff4e6; color: #d9480f; }
+.bc-rh { background-color: #ffe8cc; color: #c2410c; }
 .bc-jt { background-color: #c5f6fa; color: #0c8599; }
 .bc-rs { background-color: #e9ecef; color: #495057; }
 .bc-st { background-color: #d3f9d8; color: #2b8a3e; }
@@ -597,9 +617,10 @@ except Exception:
     pass
 if not conges_abs_base:
     conges_abs_base = {
-        "RH", "1/2 RH", "RC", "1/2 RC", "JOP", "1/2 JOP",
-        "CA", "1/2 CA", "CA N-1", "1/2 CA N-1", "FRAC", "1/2 FRAC", "RT", "1/2 RT", "JF",
-        "ASA", "1/2 ASA", "AM", "1/2 AM", "TP", "1/2 TP",
+        "REPOS", "RH", "1/2 RH", "RC", "1/2 RC", "JOP", "1/2 JOP",
+        "REC", "1/2 REC", "RJOP", "1/2 RJOP", "RHN", "1/2 RHN", "JSOL",
+        "CA", "1/2 CA", "CAEX", "1/2 CAEX", "CAMA", "1/2 CAMA", "FRAC", "1/2 FRAC", "CET",
+        "RTT", "1/2 RTT", "JF", "ASA", "1/2 ASA", "MO", "1/2 MO", "CM", "CPAT", "ADOP", "TP", "1/2 TP",
     }
 
 act_abs_base = set()
@@ -642,7 +663,7 @@ except Exception:
     pass
 
 has_act_abs_config = bool(act_abs_base)
-tel_codes = {"JTEL", "1/2 JTEL"}
+tel_codes = {"TT_FLOT", "1/2 TT_FLOT"}
 
 def slot_cat(val, day_act_abs):
     u = _norm_act_label(val)

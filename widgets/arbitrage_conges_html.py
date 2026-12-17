@@ -26,7 +26,7 @@ DEFAULT_SEUILS = {
 SANS_WE_CODES = ["ASEN", "ASIE", "ST", "DT", "JFT"]
 
 DEFAULT_ABSENT_CODES = [
-    "CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP", "JF",
+    "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA", "MO", "CM", "CPAT", "ADOP", "TP", "JF", "REPOS",
 ]
 
 MOIS_FR = [
@@ -36,14 +36,23 @@ MOIS_FR = [
 ]
 
 BADGE_COLORS = {
+    "Repos": {"bg": "#fff4e6", "fg": "#d9480f"},
     "JF": {"bg": "#d0ebff", "fg": "#1864ab"},
-    "RH": {"bg": "#ffe8cc", "fg": "#d9480f"},
-    "1/2 RH": {"bg": "#ffe8cc", "fg": "#d9480f"},
-    "JOP": {"bg": "#ffe8cc", "fg": "#d9480f"},
-    "1/2 JOP": {"bg": "#ffe8cc", "fg": "#d9480f"},
-    "RC": {"bg": "#ffe8cc", "fg": "#d9480f"},
-    "JTEL": {"bg": "#c5f6fa", "fg": "#0c8599"},
-    "1/2 JTEL": {"bg": "#c5f6fa", "fg": "#0c8599"},
+    "RH": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 RH": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "JOP": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 JOP": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "RC": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 RC": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "REC": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 REC": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "RJOP": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 RJOP": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "RHN": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "1/2 RHN": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "JSOL": {"bg": "#ffe8cc", "fg": "#c2410c"},
+    "TT_FLOT": {"bg": "#c5f6fa", "fg": "#0c8599"},
+    "1/2 TT_FLOT": {"bg": "#c5f6fa", "fg": "#0c8599"},
     "RS": {"bg": "#e9ecef", "fg": "#495057"},
     "RCM": {"bg": "#e9ecef", "fg": "#495057"},
     "ST": {"bg": "#d3f9d8", "fg": "#2b8a3e"},
@@ -53,15 +62,23 @@ BADGE_COLORS = {
     "ASEN": {"bg": "#fff3bf", "fg": "#f08c00"},
     "CA": {"bg": "#f3d9fa", "fg": "#862e9c"},
     "1/2 CA": {"bg": "#f3d9fa", "fg": "#862e9c"},
-    "CA N-1": {"bg": "#f3d9fa", "fg": "#862e9c"},
-    "RT": {"bg": "#f3d9fa", "fg": "#862e9c"},
-    "1/2 RT": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "CAEX": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "1/2 CAEX": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "CAMA": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "1/2 CAMA": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "RTT": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "1/2 RTT": {"bg": "#f3d9fa", "fg": "#862e9c"},
     "FRAC": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "1/2 FRAC": {"bg": "#f3d9fa", "fg": "#862e9c"},
+    "CET": {"bg": "#f3d9fa", "fg": "#862e9c"},
     "FORM": {"bg": "#e8eaf6", "fg": "#283593"},
     "ASA": {"bg": "#fce4ec", "fg": "#ad1457"},
     "1/2 ASA": {"bg": "#fce4ec", "fg": "#ad1457"},
-    "AM": {"bg": "#ffebee", "fg": "#b71c1c"},
-    "1/2 AM": {"bg": "#ffebee", "fg": "#b71c1c"},
+    "MO": {"bg": "#ffebee", "fg": "#b71c1c"},
+    "1/2 MO": {"bg": "#ffebee", "fg": "#b71c1c"},
+    "CM": {"bg": "#ffebee", "fg": "#b71c1c"},
+    "CPAT": {"bg": "#ffebee", "fg": "#b71c1c"},
+    "ADOP": {"bg": "#ffebee", "fg": "#b71c1c"},
     "TP": {"bg": "#f1f5f9", "fg": "#334155"},
     "1/2 TP": {"bg": "#f1f5f9", "fg": "#334155"},
 }
@@ -2077,7 +2094,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
             const label = val + " le " + formatShortDateFr(d);
             if (!astreintesOnWe.includes(label)) astreintesOnWe.push(label);
           }
-          if (CONGES_SET.has(n) && n !== "RH" && n !== "JF") {
+          if (CONGES_SET.has(n) && n !== "RH" && n !== "REPOS" && n !== "JF") {
             const label = val + " le " + formatShortDateFr(d);
             if (!absencesOnWe.includes(label)) absencesOnWe.push(label);
           }

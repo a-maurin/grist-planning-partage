@@ -89,8 +89,8 @@ def test_synthese_annuelle_mono_site_sans_filtre_ni_badge_vide():
         ),
     ]
     syn = [
-        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, JTEL=10),
-        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, JTEL=4),
+        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, TT_FLOT=10),
+        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, TT_FLOT=4),
     ]
     html = _eval_synthese(agents, syn)
     assert "Synthèse annuelle 2028" in html
@@ -115,21 +115,21 @@ def test_synthese_annuelle_multi_sites_et_filtrage_parametres_synthese():
         ),
     ]
     syn = [
-        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, RT=2, JTEL=10, FORM=1),
-        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, RT=1, JTEL=0, FORM=2),
+        SimpleNamespace(Agent="Alice DUPONT", Code_Agent="ADU", CA=5, RTT=2, TT_FLOT=10, FORM=1),
+        SimpleNamespace(Agent="Bob MARTIN", Code_Agent="BMA", CA=3, RTT=1, TT_FLOT=0, FORM=2),
     ]
     params = [
         SimpleNamespace(Code="CA", Afficher_Synthese=True),
-        SimpleNamespace(Code="RT", Afficher_Synthese=False),
-        SimpleNamespace(Code="JTEL", Afficher_Synthese=True),
+        SimpleNamespace(Code="RTT", Afficher_Synthese=False),
+        SimpleNamespace(Code="TT_FLOT", Afficher_Synthese=True),
         SimpleNamespace(Code="FORM", Afficher_Synthese=False),
     ]
     html = _eval_synthese(agents, syn, parametres_synthese=params)
     assert 'data-filter="Site Nord"' in html
     assert 'data-filter="Site Sud"' in html
-    assert 'title="Congé Annuel"' in html
-    assert 'title="Télétravail"' in html
-    assert 'title="Congé RTT"' not in html
+    assert 'title="Congés annuels"' in html
+    assert 'title="Télétravail Flottant"' in html
+    assert 'title="RTT"' not in html
     assert 'title="Formation reçue"' not in html
     assert "BTSA" not in html
 
@@ -144,3 +144,97 @@ def test_synthese_template_base64_neutre_et_sans_btsa():
     assert "btsa" not in tpl.lower()
     for terme_interne in ("SD21", "Dijon", "Montbard", "2027", "Synthese_2027", "Planning_2027"):
         assert terme_interne not in tpl
+    for col_id in ("d-caex", "d-cama", "d-frac", "d-cet", "d-rtt", "d-rec", "d-rjop", "d-rhn", "d-jsol", "d-mo", "d-cm", "d-cpat", "d-adop", "d-ttflot"):
+        assert col_id in tpl
+
+
+def _toutes_formules_grist_depot():
+    import configurer_colonnes as cc
+    from widgets.formule_aide_legende import FORMULE_AIDE_LEGENDE_HTML
+    from widgets.formule_infobulles import (
+        FORMULE_PLANNING_COLLECTIF,
+        FORMULE_SITUATION_JOUR_HTML,
+    )
+    from widgets.formule_semainier import FORMULE_SEMAINIER_HTML
+    from widgets.formule_synthese_html import FORMULE_ACCUEIL_GESTIONNAIRES_HTML
+
+    return {
+        "FORMULE_SYNTHESE_HTML": FORMULE_SYNTHESE_HTML,
+        "FORMULE_ACCUEIL_GESTIONNAIRES_HTML": FORMULE_ACCUEIL_GESTIONNAIRES_HTML,
+        "FORMULE_ETAT_AGENTS": cc.FORMULE_ETAT_AGENTS,
+        "FORMULE_HELPER_COMPTEURS": cc.FORMULE_HELPER_COMPTEURS,
+        "FORMULE_REFERENTIEL_COMPTE_ABSENT": cc.FORMULE_REFERENTIEL_COMPTE_ABSENT,
+        "FORMULE_EFFECTIFS_PRESENTS": cc.FORMULE_EFFECTIFS_PRESENTS,
+        "FORMULE_EFFECTIFS_PAR_SITE": cc.FORMULE_EFFECTIFS_PAR_SITE,
+        "FORMULE_ALERTE_EFFECTIFS": cc.FORMULE_ALERTE_EFFECTIFS,
+        "FORMULE_OPERATIONS": cc.FORMULE_OPERATIONS,
+        "FORMULE_STATUT_VALIDATION": cc.FORMULE_STATUT_VALIDATION,
+        "FORMULE_TYPE_DEMANDE": cc.FORMULE_TYPE_DEMANDE,
+        "FORMULE_ALERTE_CONTROLE": cc.FORMULE_ALERTE_CONTROLE,
+        "FORMULE_DECIDE_PAR": cc.FORMULE_DECIDE_PAR,
+        "FORMULE_AUTEUR_SAISIE": cc.FORMULE_AUTEUR_SAISIE,
+        "FORMULE_PLANNING_COLLECTIF": FORMULE_PLANNING_COLLECTIF,
+        "FORMULE_SITUATION_JOUR_HTML": FORMULE_SITUATION_JOUR_HTML,
+        "FORMULE_SEMAINIER_HTML": FORMULE_SEMAINIER_HTML,
+        "FORMULE_AIDE_LEGENDE_HTML": FORMULE_AIDE_LEGENDE_HTML,
+        "SYNTHESE_COMPTEUR_CAEX": 'import json\nreturn json.loads($gristHelper_Compteurs).get("CAEX", 0) if $gristHelper_Compteurs else 0',
+    }
+
+
+def test_formules_grist_aucune_assignation_rec():
+    """Vérifie par analyse AST qu'aucune formule Grist ne lie la variable réservée rec."""
+    import ast
+    import re
+
+    erreurs = []
+    for nom, code in _toutes_formules_grist_depot().items():
+        sanitized = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", r"__grist_\1", code)
+        indented = "\n".join("    " + line for line in sanitized.splitlines())
+        tree = ast.parse("def _grist_formula():\n" + indented)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id == "rec" and isinstance(node.ctx, (ast.Store, ast.Del)):
+                erreurs.append(f"{nom} (ligne {getattr(node, 'lineno', 0) - 1}) : Name(Store/Del)")
+            elif isinstance(node, ast.arg) and node.arg == "rec":
+                erreurs.append(f"{nom} (ligne {getattr(node, 'lineno', 0) - 1}) : arg")
+            elif isinstance(node, ast.ExceptHandler) and node.name == "rec":
+                erreurs.append(f"{nom} (ligne {getattr(node, 'lineno', 0) - 1}) : except")
+            elif isinstance(node, ast.alias) and node.asname == "rec":
+                erreurs.append(f"{nom} (ligne {getattr(node, 'lineno', 0) - 1}) : import as")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == "rec":
+                erreurs.append(f"{nom} (ligne {getattr(node, 'lineno', 0) - 1}) : def/class")
+
+    assert not erreurs, "Liaison interdite de la variable réservée Grist 'rec' : " + "; ".join(erreurs)
+
+
+def test_formules_grist_aucun_import_manquant():
+    """Vérifie par analyse AST qu'aucune formule Grist n'utilise un module standard sans l'importer."""
+    import ast
+    import re
+
+    std_mods = {"json", "re", "datetime", "math", "collections", "html", "base64", "zlib", "itertools", "functools"}
+    erreurs = []
+    for nom, code in _toutes_formules_grist_depot().items():
+        sanitized = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", r"__grist_\1", code)
+        indented = "\n".join("    " + line for line in sanitized.splitlines())
+        tree = ast.parse("def _grist_formula():\n" + indented)
+        bound = set()
+        used_mods = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    bound.add(alias.asname or alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                for alias in node.names:
+                    bound.add(alias.asname or alias.name)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                bound.add(node.id)
+            elif isinstance(node, ast.arg):
+                bound.add(node.arg)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                if node.value.id in std_mods:
+                    used_mods.add(node.value.id)
+        manquants = sorted(used_mods - bound)
+        if manquants:
+            erreurs.append(f"{nom} : {manquants}")
+
+    assert not erreurs, "Modules utilisés sans import explicite : " + "; ".join(erreurs)

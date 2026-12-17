@@ -85,12 +85,12 @@ window.grist = {
           id: [10],
           Agent: ["Alice DUPONT"],
           Code_Agent: ["ADU"],
-          CA: [2], CA_N_1: [0.5], FRAC: [0], Total_Conges: [2.5],
-          RT: [1], JOP: [1], RC: [0], TP: [1],
-          ASA: [1], AM: [1.5],
+          CA: [2], CAEX: [0.5], CAMA: [0], FRAC: [0], CET: [0], Total_Conges: [2.5],
+          RTT: [1], JOP: [1], RC: [0], REC: [0], RJOP: [0], RHN: [0], JSOL: [0], TP: [1],
+          ASA: [1], MO: [1.5], CM: [0], CPAT: [0], ADOP: [0],
           ST: [0], DT: [0], JFT: [0],
           ASEN: [0], ASIE: [0],
-          JTEL: [2], FORM: [1]
+          TT_FLOT: [2], FORM: [1]
         });
       }
       if (name === "Planning") {
@@ -109,8 +109,8 @@ window.grist = {
             Date.UTC(2028, 4, 2) / 1000,
             Date.UTC(2028, 4, 3) / 1000,
           ],
-          ADU_Matin: ["CA", "CA", "1/2 CA N-1", "RT", "JOP", "TP", "ASA", "AM", "1/2 AM", "JTEL", "FORM"],
-          ADU_ApresMidi: ["CA", "CA", "", "RT", "JOP", "TP", "ASA", "AM", "JTEL", "JTEL", ""]
+          ADU_Matin: ["CA", "CA", "1/2 CAEX", "RTT", "JOP", "TP", "ASA", "MO", "1/2 MO", "TT_FLOT", "FORM"],
+          ADU_ApresMidi: ["CA", "CA", "", "RTT", "JOP", "TP", "ASA", "MO", "TT_FLOT", "TT_FLOT", ""]
         });
       }
       if (name === "Demandes_Periodes") {
@@ -167,9 +167,9 @@ window.grist = {
     assert 'id="managerPickerWrap" class="manager-picker hidden"' in rendered_dom
     # Compatibilité mono-site : Brigade vide -> aucun badge vide
     assert 'class="pill pill-site"' not in rendered_dom
-    for col_label in ["CA", "CA n-1", "RT", "JOP", "TP", "ASA", "AM", "JTEL", "FORM"]:
+    for col_label in ["CA", "CAEX", "RTT", "JOP", "TP", "ASA", "MO", "TT_FLOT", "FORM"]:
         assert f"<th>{col_label}</th>" in rendered_dom, f"Colonne activée > 0 absente : {col_label}"
-    for zero_label in ["FRAC", "RC", "ST", "DT", "JFT", "ASEN", "ASIE"]:
+    for zero_label in ["CA-FRAC", "CAMA", "CET", "RC", "REC", "RJOP", "RHN", "JSOL", "CM", "CPAT", "ADOP", "ST", "DT", "JFT", "ASEN", "ASIE"]:
         assert f"<th>{zero_label}</th>" not in rendered_dom, f"Colonne à 0 ne doit pas apparaître : {zero_label}"
     assert "Sujétions week-end et fériés" not in rendered_dom
     assert "Astreintes" not in rendered_dom
@@ -203,10 +203,11 @@ window.grist = {
       if (name === "Synthese") {
         return Promise.resolve({
           id: [10], Agent: ["Alice DUPONT"], Code_Agent: ["ADU"],
-          CA: [0], CA_N_1: [0], FRAC: [0], Total_Conges: [0],
-          RT: [0], JOP: [0], RC: [0], TP: [0], ASA: [0], AM: [0],
+          CA: [0], CAEX: [0], CAMA: [0], FRAC: [0], CET: [0], Total_Conges: [0],
+          RTT: [0], JOP: [0], RC: [0], REC: [0], RJOP: [0], RHN: [0], JSOL: [0], TP: [0],
+          ASA: [0], MO: [0], CM: [0], CPAT: [0], ADOP: [0],
           ST: [0], DT: [0], JFT: [0], ASEN: [0], ASIE: [0],
-          JTEL: [0], FORM: [0]
+          TT_FLOT: [0], FORM: [0]
         });
       }
       if (name === "Demandes_Periodes") {

@@ -169,15 +169,23 @@ for d in dem_rows:
         cur_dt += one_day
 
 COLOR_MAP = {
+    "Repos": "background: #fff4e6; color: #d9480f; border-color: #ffd8a8;",
     "JF": "background: #d0ebff; color: #1864ab; border-color: #a5d8ff;",
-    "RH": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "1/2 RH": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "JOP": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "1/2 JOP": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "RC": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "1/2 RC": "background: #ffe8cc; color: #d9480f; border-color: #ffc078;",
-    "JTEL": "background: #c5f6fa; color: #0c8599; border-color: #66d9e8;",
-    "1/2 JTEL": "background: #c5f6fa; color: #0c8599; border-color: #66d9e8;",
+    "RH": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 RH": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "JOP": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 JOP": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "RC": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 RC": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "REC": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 REC": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "RJOP": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 RJOP": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "RHN": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "1/2 RHN": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "JSOL": "background: #ffe8cc; color: #c2410c; border-color: #ffc078;",
+    "TT_FLOT": "background: #c5f6fa; color: #0c8599; border-color: #66d9e8;",
+    "1/2 TT_FLOT": "background: #c5f6fa; color: #0c8599; border-color: #66d9e8;",
     "RS": "background: #e9ecef; color: #495057; border-color: #ced4da;",
     "RCM": "background: #e9ecef; color: #495057; border-color: #ced4da;",
     "ST": "background: #d3f9d8; color: #2b8a3e; border-color: #8ce99a;",
@@ -187,16 +195,24 @@ COLOR_MAP = {
     "ASEN": "background: #fff3bf; color: #f08c00; border-color: #ffe066;",
     "CA": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
     "1/2 CA": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
-    "CA N-1": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
-    "RT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
-    "1/2 RT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "CAEX": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "1/2 CAEX": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "CAMA": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "1/2 CAMA": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "RTT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "1/2 RTT": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
     "FRAC": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "1/2 FRAC": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
+    "CET": "background: #f3d9fa; color: #862e9c; border-color: #e599f7;",
     "FORM": "background: #e8eaf6; color: #283593; border-color: #c5cae9;",
     "FORMATION": "background: #e8eaf6; color: #283593; border-color: #c5cae9;",
     "ASA": "background: #fce4ec; color: #ad1457; border-color: #f8bbd0;",
     "1/2 ASA": "background: #fce4ec; color: #ad1457; border-color: #f8bbd0;",
-    "AM": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
-    "1/2 AM": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
+    "MO": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
+    "1/2 MO": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
+    "CM": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
+    "CPAT": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
+    "ADOP": "background: #ffebee; color: #b71c1c; border-color: #ffcdd2;",
     "TP": "background: #f1f5f9; color: #334155; border-color: #cbd5e1;",
     "1/2 TP": "background: #f1f5f9; color: #334155; border-color: #cbd5e1;"
 }
@@ -549,8 +565,8 @@ function renderWeek(wNum) {{
       var normClean = normSemAct(clean);
       var evAbs = Array.isArray(d.act_abs_labels) ? d.act_abs_labels : [];
       if (!clean) nbPresents += 0.5;
-      else if (clean === "RH" || clean === "JF" || clean === "JOP" || clean === "RC" || clean === "TP") nbRepos += 0.5;
-      else if (clean === "CA" || clean === "CA N-1" || clean === "RT" || clean === "FRAC" || clean === "ASA" || clean === "AM") nbConges += 0.5;
+      else if (clean === "REPOS" || clean === "RH" || clean === "JF" || clean === "JOP" || clean === "RC" || clean === "REC" || clean === "RJOP" || clean === "RHN" || clean === "JSOL" || clean === "TP") nbRepos += 0.5;
+      else if (clean === "CA" || clean === "CAEX" || clean === "CAMA" || clean === "FRAC" || clean === "CET" || clean === "RTT" || clean === "ASA" || clean === "MO" || clean === "CM" || clean === "CPAT" || clean === "ADOP") nbConges += 0.5;
       else if (actAbsSet[normClean] || evAbs.indexOf(normClean) !== -1) nbActAbs += 0.5;
       else nbPresents += 0.5;
     }});

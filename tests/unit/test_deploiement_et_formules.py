@@ -265,7 +265,13 @@ def test_compte_absent_individuel_demi_journee_et_collectif():
 def test_formule_helper_compteurs_lit_planning_etat_agents():
     planning_rows = [
         SimpleNamespace(Etat_Agents=json.dumps({"AM": ["CA", "CA"]})),
-        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["1/2 FORM", "JTEL"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["1/2 FORM", "TT_FLOT"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["1/2 REC", "1/2 RHN"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["CAEX", "CAMA"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["CET", "RTT"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["MO", "CM"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["CPAT", "ADOP"]})),
+        SimpleNamespace(Etat_Agents=json.dumps({"AM": ["RJOP", "JSOL"]})),
     ]
     res = json.loads(_eval_grist_formula(
         cc.FORMULE_HELPER_COMPTEURS,
@@ -274,7 +280,50 @@ def test_formule_helper_compteurs_lit_planning_etat_agents():
     ))
     assert res["CA"] == 1
     assert res["FORM"] == 0.5
-    assert res["JTEL"] == 0.5
+    assert res["TT_FLOT"] == 0.5
+    assert res["REC"] == 0.5
+    assert res["RHN"] == 0.5
+    assert res["CAEX"] == 0.5
+    assert res["CAMA"] == 0.5
+    assert res["CET"] == 0.5
+    assert res["RTT"] == 0.5
+    assert res["MO"] == 0.5
+    assert res["CM"] == 0.5
+    assert res["CPAT"] == 0.5
+    assert res["ADOP"] == 0.5
+    assert res["RJOP"] == 0.5
+    assert res["JSOL"] == 0.5
+
+
+def test_formule_etat_agents_repos_we_demi_rec_rhn_et_couverture_continue_sante():
+    """Vérifie Repos le week-end, demi-journées REC/RHN et non-préservation JOP/TP sur motifs santé/parentalité."""
+    samedi = datetime.date(2027, 5, 15)
+    lundi = datetime.date(2027, 5, 17)
+    mardi = datetime.date(2027, 5, 18)
+    agent = SimpleNamespace(
+        id=1, Nom="Alice DUPONT", Code="ADU", Actif=True, Brigade="Site Nord",
+        Rythme_Actif="4 jours (1 repos par semaine)",
+        Jour_JOP_Actif="Mardi", Demi_Jour_JOP_Actif="Journée entière",
+        Date_Premier_JOP_Actif=None, TP_Jours_Actif="", Quotite_Travail="100 %",
+    )
+    dems = [
+        SimpleNamespace(id=1, Code_Agent="ADU", Date_Debut=lundi, Date_Fin=lundi, Motif="REC", Creneau="Matin uniquement", Inclure_WE_Feries=False, Est_Valide=True),
+        SimpleNamespace(id=2, Code_Agent="ADU", Date_Debut=lundi, Date_Fin=lundi, Motif="RHN", Creneau="Après-midi uniquement", Inclure_WE_Feries=False, Est_Valide=True),
+        SimpleNamespace(id=3, Code_Agent="ADU", Date_Debut=lundi, Date_Fin=mardi, Motif="MO", Creneau="Journée entière", Inclure_WE_Feries=False, Est_Valide=True),
+    ]
+    env_we = _base_tables_eval([agent], demandes=dems)
+    etat_we = json.loads(_eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": samedi, "Est_Ferie": False, "Jour": "Samedi"}, env_we))
+    assert etat_we["ADU"] == ["Repos", "Repos"]
+
+    # En l'absence de MO, REC matin + RHN après-midi donnent 1/2 REC et 1/2 RHN
+    env_demi = _base_tables_eval([agent], demandes=dems[:2])
+    etat_lundi = json.loads(_eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": lundi, "Est_Ferie": False, "Jour": "Lundi"}, env_demi))
+    assert etat_lundi["ADU"] == ["1/2 REC", "1/2 RHN"]
+
+    # Sur plage multi-jours MO, mardi JOP est couvert en MO continu (pas de préservation JOP)
+    env_mo = _base_tables_eval([agent], demandes=[dems[2]])
+    etat_mardi = json.loads(_eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": mardi, "Est_Ferie": False, "Jour": "Mardi"}, env_mo))
+    assert etat_mardi["ADU"] == ["MO", "MO"]
 
 
 # ==================== 3. SIMULATION COMPLÈTE GRIST (IDEMPOTENCE + ZÉRO ID EN DUR) ====================
@@ -486,7 +535,15 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
     assert len(server.tables["Planning"]["records"]) == 365
     assert len(server.tables["Jours_Feries"]["records"]) == 11
     assert len(server.tables["Vacances_Scolaires"]["records"]) == 7
-    assert len(server.tables["Parametres_Synthese"]["records"]) == 16
+    assert len(server.tables["Parametres_Synthese"]["records"]) == 25
+    ps_by_code = {
+        r["fields"]["Code"]: r["fields"]["Afficher_Synthese"]
+        for r in server.tables["Parametres_Synthese"]["records"]
+    }
+    for code_conf in ("MO", "CM", "CPAT", "ADOP"):
+        assert ps_by_code[code_conf] is False
+    for code_vis in ("CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "TT_FLOT", "FORM"):
+        assert ps_by_code[code_vis] is True
     assert len(server.meta["_grist_Pages"]) == 18
     assert os.path.isfile(res1["acl"]["sauvegarde"])
 
@@ -763,7 +820,7 @@ def test_formule_situation_du_jour_unifiee_sans_attribut_planning():
         ),
         SimpleNamespace(
             Date=datetime.date(2028, 3, 16),
-            Etat_Agents=json.dumps({"DUP": ["JTEL", "JTEL"], "MAR": ["", ""]}),
+            Etat_Agents=json.dumps({"DUP": ["TT_FLOT", "TT_FLOT"], "MAR": ["", ""]}),
             Operations="",
             Est_Ferie=False,
         ),

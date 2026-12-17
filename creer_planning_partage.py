@@ -58,52 +58,79 @@ TABLES_METIER = (
 )
 
 PARAMETRES_SYNTHESE_DEFAULTS = [
-    ("CA", "Congé annuel", "Congés annuels", 1),
-    ("CA_N_1", "Reliquat congé annuel (CA n-1)", "Congés annuels", 2),
-    ("FRAC", "Congé de fractionnement", "Congés annuels", 3),
-    ("RT", "RTT", "RTT, repos et temps partiel", 4),
-    ("JOP", "Jour d'option (JOP)", "RTT, repos et temps partiel", 5),
-    ("RC", "Repos compensateur", "RTT, repos et temps partiel", 6),
-    ("TP", "Temps partiel", "RTT, repos et temps partiel", 7),
-    ("ASA", "Autorisation spéciale d'absence", "Absences autorisées et maladie", 8),
-    ("AM", "Arrêt maladie", "Absences autorisées et maladie", 9),
-    ("ST", "Samedi travaillé", "Sujétions week-end et fériés", 10),
-    ("DT", "Dimanche travaillé", "Sujétions week-end et fériés", 11),
-    ("JFT", "Jour férié travaillé", "Sujétions week-end et fériés", 12),
-    ("ASEN", "Astreinte encadrant", "Astreintes", 13),
-    ("ASIE", "Astreinte technique", "Astreintes", 14),
-    ("JTEL", "Télétravail", "Télétravail et formation", 15),
-    ("FORM", "Formation reçue", "Télétravail et formation", 16),
+    ("CA", "Congés annuels", "Congés annuels", 1),
+    ("CAEX", "Report exceptionnel CA", "Congés annuels", 2),
+    ("CAMA", "Congé annuel Report Maladie", "Congés annuels", 3),
+    ("FRAC", "CA-FRAC", "Congés annuels", 4),
+    ("CET", "Congés sur CET", "Congés annuels", 5),
+    ("RTT", "RTT", "RTT, repos et récupérations", 6),
+    ("JOP", "Jour d'Option", "RTT, repos et récupérations", 7),
+    ("RC", "Repos compensateur", "RTT, repos et récupérations", 8),
+    ("REC", "Récupération sur crédit heures", "RTT, repos et récupérations", 9),
+    ("RJOP", "Récupération Jour Option Férié", "RTT, repos et récupérations", 10),
+    ("RHN", "Récupération heures de nuit", "RTT, repos et récupérations", 11),
+    ("JSOL", "Journée de solidarité", "RTT, repos et récupérations", 12),
+    ("TP", "Temps partiel", "RTT, repos et récupérations", 13),
+    ("ASA", "Autorisation Spéciale d'Absence", "Absences autorisées, santé et parentalité", 14),
+    ("MO", "Maladie ordinaire", "Absences autorisées, santé et parentalité", 15),
+    ("CM", "Congé maternité", "Absences autorisées, santé et parentalité", 16),
+    ("CPAT", "Congé paternité", "Absences autorisées, santé et parentalité", 17),
+    ("ADOP", "Congé d'adoption", "Absences autorisées, santé et parentalité", 18),
+    ("ST", "Samedi travaillé", "Sujétions week-end et fériés", 19),
+    ("DT", "Dimanche travaillé", "Sujétions week-end et fériés", 20),
+    ("JFT", "Jour férié travaillé", "Sujétions week-end et fériés", 21),
+    ("ASEN", "Astreinte encadrant", "Astreintes", 22),
+    ("ASIE", "Astreinte technique", "Astreintes", 23),
+    ("TT_FLOT", "Télétravail Flottant", "Télétravail et formation", 24),
+    ("FORM", "Formation reçue", "Télétravail et formation", 25),
 ]
+
+PARAMETRES_SYNTHESE_DEFAULT_FALSE = {"MO", "CM", "CPAT", "ADOP"}
 
 REFERENTIEL_CODES_INITIAUX = [
     ("JF", "Jour férié", "Férié", "#2196F3", "Jour férié"),
+    ("Repos", "Repos samedi dimanche", "Absence", "#FFE0B2", "Repos automatique des samedis et dimanches non travaillés"),
     ("JFT", "Jour férié travaillé", "Présence", "#43A047", "Jour férié travaillé"),
     ("ST", "Samedi travaillé", "Présence", "#43A047", "Samedi travaillé"),
     ("DT", "Dimanche travaillé", "Présence", "#43A047", "Dimanche travaillé"),
-    ("RH", "Repos hebdomadaire", "Absence", "#FFA726", "Repos hebdomadaire"),
-    ("1/2 RH", "Demi-journée de repos hebdomadaire", "Absence", "#FFA726", "Demi-journée de repos hebdomadaire"),
+    ("RH", "Repos hebdomadaire", "Absence", "#FFA726", "Repos hebdomadaire décalé (jour ouvré posé à la place du samedi ou dimanche)"),
+    ("1/2 RH", "Demi-journée de repos hebdomadaire", "Absence", "#FFA726", "Demi-journée de repos hebdomadaire décalé"),
     ("ASIE", "Astreinte technique", "Présence", "#FDD835", "Astreinte opérationnelle"),
     ("ASEN", "Astreinte encadrement", "Présence", "#FDD835", "Astreinte d'encadrement"),
-    ("CA", "Congé annuel", "Absence", "#AB47BC", "Journée complète de congé annuel"),
-    ("1/2 CA", "Demi-journée de congé annuel", "Absence", "#AB47BC", "Demi-journée de congé annuel"),
-    ("CA n-1", "Reliquat de congé annuel", "Absence", "#AB47BC", "Congé annuel reporté de l'année précédente"),
-    ("FRAC", "Congé de fractionnement", "Absence", "#AB47BC", "Journée supplémentaire de fractionnement"),
-    ("RT", "Congé RTT", "Absence", "#8E24AA", "Réduction du temps de travail"),
-    ("1/2 RT", "Demi-journée de congé RTT", "Absence", "#8E24AA", "Demi-journée de congé RTT"),
+    ("CA", "Congés annuels", "Absence", "#AB47BC", "Journée complète de congés annuels"),
+    ("1/2 CA", "Demi-journée de congés annuels", "Absence", "#AB47BC", "Demi-journée de congés annuels"),
+    ("CAEX", "Report exceptionnel CA", "Absence", "#AB47BC", "Report exceptionnel de congés annuels"),
+    ("1/2 CAEX", "Demi-journée de report exceptionnel CA", "Absence", "#AB47BC", "Demi-journée de report exceptionnel de congés annuels"),
+    ("CAMA", "Congé annuel Report Maladie", "Absence", "#AB47BC", "Report de congés annuels suite à maladie"),
+    ("1/2 CAMA", "Demi-journée de congé annuel Report Maladie", "Absence", "#AB47BC", "Demi-journée de report de congés annuels suite à maladie"),
+    ("FRAC", "CA-FRAC", "Absence", "#AB47BC", "Congé de fractionnement (CA-FRAC)"),
+    ("1/2 FRAC", "Demi-journée de CA-FRAC", "Absence", "#AB47BC", "Demi-journée de congé de fractionnement (CA-FRAC)"),
+    ("CET", "Congés sur CET", "Absence", "#AB47BC", "Congé annuel pris sur compte épargne-temps (CET)"),
+    ("RTT", "RTT", "Absence", "#8E24AA", "Réduction du temps de travail"),
+    ("1/2 RTT", "Demi-journée de RTT", "Absence", "#8E24AA", "Demi-journée de réduction du temps de travail"),
     ("RC", "Repos compensateur", "Absence", "#FFA726", "Repos compensateur"),
     ("1/2 RC", "Demi-journée de repos compensateur", "Absence", "#FFA726", "Demi-journée de repos compensateur"),
-    ("JTEL", "Télétravail", "Présence", "#00BCD4", "Journée complète de télétravail"),
-    ("1/2 JTEL", "Demi-journée de télétravail", "Présence", "#00BCD4", "Demi-journée de télétravail"),
+    ("REC", "Récupération sur crédit heures", "Absence", "#FFA726", "Récupération sur crédit d'heures"),
+    ("1/2 REC", "Demi-journée de récupération sur crédit heures", "Absence", "#FFA726", "Demi-journée de récupération sur crédit d'heures"),
+    ("RJOP", "Récupération Jour Option Férié", "Absence", "#FF9800", "Récupération de jour d'option férié"),
+    ("1/2 RJOP", "Demi-journée de récupération Jour Option Férié", "Absence", "#FF9800", "Demi-journée de récupération de jour d'option férié"),
+    ("RHN", "Récupération heures de nuit", "Absence", "#FFA726", "Récupération d'heures de nuit"),
+    ("1/2 RHN", "Demi-journée de récupération heures de nuit", "Absence", "#FFA726", "Demi-journée de récupération d'heures de nuit"),
+    ("JSOL", "Journée de solidarité", "Absence", "#FFA726", "Journée de solidarité"),
+    ("TT_FLOT", "Télétravail Flottant", "Présence", "#00BCD4", "Journée complète de télétravail flottant (affiché TT dans le planning annuel)"),
+    ("1/2 TT_FLOT", "Demi-journée de télétravail flottant", "Présence", "#00BCD4", "Demi-journée de télétravail flottant (affiché 1/2 TT dans le planning annuel)"),
     ("RS", "Réunion de service", "Présence", "#78909C", "Réunion de service"),
-    ("JOP", "Jour d'option", "Absence", "#FF9800", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
+    ("JOP", "Jour d'Option", "Absence", "#FF9800", "Jour d'option lié au rythme de travail (4,5 j et 4 j)"),
     ("1/2 JOP", "Demi-journée d'option", "Absence", "#FF9800", "Demi-journée d'option"),
     ("RCM", "Réunion d'encadrement", "Présence", "#546E7A", "Réunion de coordination ou d'encadrement"),
     ("FORM", "Formation suivie", "Présence", "#3F51B5", "Formation suivie par l'agent"),
-    ("ASA", "Autorisation spéciale d'absence", "Absence", "#EC407A", "Autorisation spéciale d'absence"),
+    ("ASA", "Autorisation Spéciale d'Absence", "Absence", "#EC407A", "Autorisation spéciale d'absence"),
     ("1/2 ASA", "Demi-journée d'ASA", "Absence", "#EC407A", "Demi-journée d'autorisation spéciale d'absence"),
-    ("AM", "Arrêt maladie", "Absence", "#D32F2F", "Arrêt maladie"),
-    ("1/2 AM", "Demi-journée d'arrêt maladie", "Absence", "#D32F2F", "Demi-journée d'arrêt maladie"),
+    ("MO", "Maladie ordinaire", "Absence", "#D32F2F", "Congé de maladie ordinaire"),
+    ("1/2 MO", "Demi-journée de maladie ordinaire", "Absence", "#D32F2F", "Demi-journée de maladie ordinaire"),
+    ("CM", "Congé maternité", "Absence", "#D32F2F", "Congé de maternité"),
+    ("CPAT", "Congé paternité", "Absence", "#D32F2F", "Congé de paternité et d'accueil de l'enfant"),
+    ("ADOP", "Congé d'adoption", "Absence", "#D32F2F", "Congé d'adoption"),
     ("TP", "Temps partiel", "Absence", "#64748B", "Absence liée au temps partiel"),
     ("1/2 TP", "Demi-journée de temps partiel", "Absence", "#64748B", "Demi-journée d'absence liée au temps partiel"),
 ]
@@ -390,21 +417,30 @@ def _definitions_tables_initiales():
                 {"id": "Code_Agent", "fields": {"label": "Code agent", "type": "Text"}},
                 {"id": "gristHelper_Compteurs", "fields": {"label": "Compteurs JSON", "type": "Text"}},
                 {"id": "CA", "fields": {"label": "CA", "type": "Numeric"}},
-                {"id": "CA_N_1", "fields": {"label": "CA n-1", "type": "Numeric"}},
-                {"id": "FRAC", "fields": {"label": "FRAC", "type": "Numeric"}},
+                {"id": "CAEX", "fields": {"label": "Report exceptionnel CA", "type": "Numeric"}},
+                {"id": "CAMA", "fields": {"label": "Congé annuel Report Maladie", "type": "Numeric"}},
+                {"id": "FRAC", "fields": {"label": "CA-FRAC", "type": "Numeric"}},
+                {"id": "CET", "fields": {"label": "Congés sur CET", "type": "Numeric"}},
                 {"id": "Total_Conges", "fields": {"label": "Total congés", "type": "Numeric"}},
-                {"id": "RT", "fields": {"label": "RT", "type": "Numeric"}},
+                {"id": "RTT", "fields": {"label": "RTT", "type": "Numeric"}},
                 {"id": "JOP", "fields": {"label": "JOP", "type": "Numeric"}},
                 {"id": "RC", "fields": {"label": "RC", "type": "Numeric"}},
+                {"id": "REC", "fields": {"label": "Récupération sur crédit heures", "type": "Numeric"}},
+                {"id": "RJOP", "fields": {"label": "Récupération Jour Option Férié", "type": "Numeric"}},
+                {"id": "RHN", "fields": {"label": "Récupération heures de nuit", "type": "Numeric"}},
+                {"id": "JSOL", "fields": {"label": "Journée de solidarité", "type": "Numeric"}},
                 {"id": "TP", "fields": {"label": "TP", "type": "Numeric"}},
                 {"id": "ASA", "fields": {"label": "ASA", "type": "Numeric"}},
-                {"id": "AM", "fields": {"label": "AM", "type": "Numeric"}},
+                {"id": "MO", "fields": {"label": "Maladie ordinaire", "type": "Numeric"}},
+                {"id": "CM", "fields": {"label": "Congé maternité", "type": "Numeric"}},
+                {"id": "CPAT", "fields": {"label": "Congé paternité", "type": "Numeric"}},
+                {"id": "ADOP", "fields": {"label": "Congé d'adoption", "type": "Numeric"}},
                 {"id": "ST", "fields": {"label": "ST", "type": "Numeric"}},
                 {"id": "DT", "fields": {"label": "DT", "type": "Numeric"}},
                 {"id": "JFT", "fields": {"label": "JFT", "type": "Numeric"}},
                 {"id": "ASEN", "fields": {"label": "ASEN", "type": "Numeric"}},
                 {"id": "ASIE", "fields": {"label": "ASIE", "type": "Numeric"}},
-                {"id": "JTEL", "fields": {"label": "JTEL", "type": "Numeric"}},
+                {"id": "TT_FLOT", "fields": {"label": "Télétravail Flottant", "type": "Numeric"}},
                 {"id": "FORM", "fields": {"label": "FORM", "type": "Numeric"}},
                 {"id": "Brigade", "fields": {"label": "Implantation", "type": "Text"}},
                 {"id": "Quotite", "fields": {"label": "Quotité", "type": "Text"}},
@@ -626,13 +662,38 @@ def _lire_enregistrements(api_url, headers, doc_id, table_id):
     return r.json().get("records", [])
 
 
-def _ajouter_enregistrements(api_url, headers, doc_id, table_id, champs_list):
+def _colonnes_formules(api_url, headers, doc_id, table_id):
+    """Retourne l'ensemble des colonnes formules (isFormula=True) d'une table Grist."""
+    r = requests.get(f"{api_url}/docs/{doc_id}/tables/{table_id}/columns", headers=headers, timeout=REQUEST_TIMEOUT)
+    verifier_reponse_grist(r, f"lecture colonnes {table_id}")
+    return {
+        c["id"]
+        for c in r.json().get("columns", [])
+        if bool(c.get("fields", {}).get("isFormula"))
+    }
+
+
+def _filtrer_champs_non_formules(champs, formula_cols):
+    """Exclut toute colonne formule avant un POST ou PATCH de records."""
+    if not formula_cols:
+        return dict(champs)
+    return {k: v for k, v in champs.items() if k not in formula_cols}
+
+
+def _ajouter_enregistrements(api_url, headers, doc_id, table_id, champs_list, formula_cols=None):
     if not champs_list:
+        return
+    records_clean = []
+    for f in champs_list:
+        clean = _filtrer_champs_non_formules(f, formula_cols)
+        if clean:
+            records_clean.append({"fields": clean})
+    if not records_clean:
         return
     r = requests.post(
         f"{api_url}/docs/{doc_id}/tables/{table_id}/records",
         headers=headers,
-        json={"records": [{"fields": f} for f in champs_list]},
+        json={"records": records_clean},
         timeout=REQUEST_TIMEOUT,
     )
     verifier_reponse_grist(r, f"ajout {table_id}")
@@ -685,6 +746,7 @@ def peupler_donnees_initiales(
     )
 
     # 1 bis. Parametres_Synthese (synchronisation idempotente non destructive de Afficher_Synthese)
+    ps_formula_cols = _colonnes_formules(api_url, headers, doc_id, "Parametres_Synthese")
     ps_existants = {
         str(rec["fields"].get("Code") or "").strip(): rec
         for rec in _lire_enregistrements(api_url, headers, doc_id, "Parametres_Synthese")
@@ -697,18 +759,22 @@ def peupler_donnees_initiales(
                 "Code": code,
                 "Libelle": libelle,
                 "Famille": famille,
-                "Afficher_Synthese": True,
+                "Afficher_Synthese": code not in PARAMETRES_SYNTHESE_DEFAULT_FALSE,
                 "Ordre": ordre,
             })
         else:
             rec = ps_existants[code]
             flds = rec.get("fields", {})
-            if flds.get("Libelle") != libelle or flds.get("Famille") != famille or flds.get("Ordre") != ordre:
+            diff_ps = _filtrer_champs_non_formules({
+                k: v for k, v in (("Libelle", libelle), ("Famille", famille), ("Ordre", ordre))
+                if flds.get(k) != v
+            }, ps_formula_cols)
+            if diff_ps:
                 ps_a_patcher.append({
                     "id": rec["id"],
-                    "fields": {"Libelle": libelle, "Famille": famille, "Ordre": ordre},
+                    "fields": diff_ps,
                 })
-    _ajouter_enregistrements(api_url, headers, doc_id, "Parametres_Synthese", ps_a_ajouter)
+    _ajouter_enregistrements(api_url, headers, doc_id, "Parametres_Synthese", ps_a_ajouter, formula_cols=ps_formula_cols)
     if ps_a_patcher:
         r_ps_patch = requests.patch(
             f"{api_url}/docs/{doc_id}/tables/Parametres_Synthese/records",
@@ -719,6 +785,7 @@ def peupler_donnees_initiales(
         verifier_reponse_grist(r_ps_patch, "maj Parametres_Synthese")
 
     # 2. Referentiel_Codes
+    ref_formula_cols = _colonnes_formules(api_url, headers, doc_id, "Referentiel_Codes")
     codes_existants = {
         rec["fields"].get("Code") for rec in _lire_enregistrements(api_url, headers, doc_id, "Referentiel_Codes")
     }
@@ -729,6 +796,7 @@ def peupler_donnees_initiales(
             for c, lib, cat, col, desc in REFERENTIEL_CODES_INITIAUX
             if c not in codes_existants
         ],
+        formula_cols=ref_formula_cols,
     )
 
     # 3. Types_Evenements (tous Compte_Absent=False par défaut)

@@ -167,7 +167,7 @@ def test_jtel_en_lot_logique_frequence_demi_journees_evenements_et_bulk_add(tmp_
       };
 
       const builtWithEv = await buildRecurrenceActions(
-        "Alice DUPONT", d1, d2, [], "Journée entière", "JTEL", "Télétravail fixe",
+        "Alice DUPONT", d1, d2, [], "Journée entière", "TT_FLOT", "Télétravail fixe",
         agentCtx, feriesMap, { freq: "biweekly", includedEventDays: [toDayNum("2028-02-15")] }
       );
       results.actionCount = builtWithEv.actions.length;
@@ -232,7 +232,7 @@ def test_jtel_en_lot_logique_frequence_demi_journees_evenements_et_bulk_add(tmp_
 
 
 def test_suppression_en_lot_tous_motifs_et_acl(tmp_path):
-    """Vérifie dans Chromium le filtrage par motif (y compris CA n-1) et les ACL dans Mes saisies."""
+    """Vérifie dans Chromium le filtrage par motif (y compris CAEX et RTT) et les ACL dans Mes saisies."""
     chrome_bin = shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome_bin:
         pytest.skip("Navigateur Chromium/Chrome introuvable.")
@@ -247,7 +247,7 @@ def test_suppression_en_lot_tous_motifs_et_acl(tmp_path):
         isManager: false,
         validationCongesActive: true,
       };
-      const BULK_DELETABLE_MOTIFS = new Set(["CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "JTEL", "ASA", "AM", "TP"]);
+      const BULK_DELETABLE_MOTIFS = new Set(["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "ASA", "MO", "CM", "CPAT", "ADOP", "TP"]);
       function filterDeletable(rows, motifFilter) {
         const mf = motifFilter && motifFilter !== "all" ? normalizeMotifCode(motifFilter) : "";
         return rows.filter((r) => {
@@ -262,20 +262,20 @@ def test_suppression_en_lot_tous_motifs_et_acl(tmp_path):
       }
 
       const sampleRows = [
-        { id: 1, Agent: "Alice DUPONT", Motif: "JTEL", Motif_Conge: "JTEL", Type_Demande: "Activité", Statut_Validation: "Validée", Date_Debut: toDayNum("2028-05-03") * 86400 },
+        { id: 1, Agent: "Alice DUPONT", Motif: "TT_FLOT", Motif_Conge: "TT_FLOT", Type_Demande: "Activité", Statut_Validation: "Validée", Date_Debut: toDayNum("2028-05-03") * 86400 },
         { id: 2, Agent: "Alice DUPONT", Motif: "CA", Motif_Conge: "CA", Type_Demande: "Congé", Statut_Validation: "Validée", Date_Debut: toDayNum("2028-05-04") * 86400 },
         { id: 3, Agent: "Alice DUPONT", Motif: "CA", Motif_Conge: "CA", Type_Demande: "Congé", Statut_Validation: "En attente", Date_Debut: toDayNum("2028-05-05") * 86400 },
-        { id: 4, Agent: "Alice DUPONT", Motif: "RT", Motif_Conge: "RT", Type_Demande: "Congé", Statut_Validation: "En attente", Date_Debut: toDayNum("2028-05-06") * 86400 },
+        { id: 4, Agent: "Alice DUPONT", Motif: "RTT", Motif_Conge: "RTT", Type_Demande: "Congé", Statut_Validation: "En attente", Date_Debut: toDayNum("2028-05-06") * 86400 },
         { id: 5, Agent: "Alice DUPONT", Motif: "Police", Activite_Libre: "Police", Type_Demande: "Activité", Statut_Validation: "Validée", Date_Debut: toDayNum("2028-05-07") * 86400 },
-        { id: 6, Agent: "Alice DUPONT", Motif: "CA n-1", Motif_Conge: "CA n-1", Type_Demande: "Congé", Statut_Validation: "En attente", Date_Debut: toDayNum("2028-05-08") * 86400 },
+        { id: 6, Agent: "Alice DUPONT", Motif: "CAEX", Motif_Conge: "CAEX", Type_Demande: "Congé", Statut_Validation: "En attente", Date_Debut: toDayNum("2028-05-08") * 86400 },
       ];
 
       const out = {
         allIds: filterDeletable(sampleRows, "all"),
         caIds: filterDeletable(sampleRows, "CA"),
-        caN1Ids: filterDeletable(sampleRows, "CA n-1"),
-        jtelIds: filterDeletable(sampleRows, "JTEL"),
-        rtIds: filterDeletable(sampleRows, "RT"),
+        caexIds: filterDeletable(sampleRows, "CAEX"),
+        ttFlotIds: filterDeletable(sampleRows, "TT_FLOT"),
+        rttIds: filterDeletable(sampleRows, "RTT"),
       };
       document.getElementById("out").textContent = JSON.stringify(out);
     })();
@@ -298,12 +298,12 @@ def test_suppression_en_lot_tous_motifs_et_acl(tmp_path):
     m = re.search(r'<pre id="out">(.*?)</pre>', proc.stdout, re.DOTALL)
     assert m is not None, proc.stdout
     res = json.loads(m.group(1))
-    # id 2 (CA Validée) doit être protégé par canAgentDeleteDemand ; id 5 (Police) n'est pas un motif congé/absence ; id 6 (CA n-1) normalisé en CA N-1
+    # id 2 (CA Validée) doit être protégé par canAgentDeleteDemand ; id 5 (Police) n'est pas un motif congé/absence
     assert res["allIds"] == [1, 3, 4, 6]
     assert res["caIds"] == [3]
-    assert res["caN1Ids"] == [6]
-    assert res["jtelIds"] == [1]
-    assert res["rtIds"] == [4]
+    assert res["caexIds"] == [6]
+    assert res["ttFlotIds"] == [1]
+    assert res["rttIds"] == [4]
 
 
 def test_jtel_annee_deduite_de_table_planning():

@@ -3638,7 +3638,7 @@ __COMMON_JS_HELPERS__
       }
     } else {
       const includeOff = inclureWeCheckbox.checked || MOTIFS_WE_AUTO.has(normMotif);
-      const preserveCycle = currentTab === "conge" && isMulti && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
+      const preserveCycle = currentTab === "conge" && isMulti && ["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA"].includes(normMotif);
       let posedHalf = 0;
       let weExcluded = 0;
       const feriesExcluded = [];
@@ -3750,7 +3750,7 @@ __COMMON_JS_HELPERS__
       const showPreservHint = currentTab === "conge"
         && !enableRecurrence.checked
         && debDay !== null && finDay !== null && finDay > debDay
-        && ["CA", "CA N-1", "RT", "FRAC", "RC", "ASA"].includes(normMotif);
+        && ["CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA"].includes(normMotif);
       hintMultiJopTp.classList.toggle("hidden", !showPreservHint);
     }
     recurrenceBox.classList.toggle("hidden", !showRecurrence);

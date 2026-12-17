@@ -41,9 +41,35 @@ CRENEAUX_DEMANDE_CHOICES = ["Journée entière", "Matin uniquement", "Après-mid
 STATUTS_VALIDATION_CHOICES = ["En attente", "Validée", "Refusée"]
 TYPES_DEMANDE_CHOICES = ["Congé", "WE / Férié", "Activité"]
 MOTIFS_CONGE_CHOICES = [
-    "CA", "CA n-1", "FRAC", "RT", "RH", "JOP", "RC",
-    "JTEL", "ASA", "AM", "TP", "Case vide",
+    "Case vide", "CA", "CAEX", "CAMA", "FRAC", "CET",
+    "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL",
+    "TT_FLOT", "ASA", "MO", "CM", "CPAT", "ADOP", "TP", "FORM",
 ]
+
+MOTIFS_CONGE_CHOICE_OPTIONS = {
+    "Case vide": {"fillColor": "#F1F5F9", "textColor": "#334155"},
+    "CA": {"fillColor": "#AB47BC", "textColor": "#FFFFFF"},
+    "CAEX": {"fillColor": "#AB47BC", "textColor": "#FFFFFF"},
+    "CAMA": {"fillColor": "#AB47BC", "textColor": "#FFFFFF"},
+    "FRAC": {"fillColor": "#AB47BC", "textColor": "#FFFFFF"},
+    "CET": {"fillColor": "#AB47BC", "textColor": "#FFFFFF"},
+    "RTT": {"fillColor": "#8E24AA", "textColor": "#FFFFFF"},
+    "RH": {"fillColor": "#FFA726", "textColor": "#000000"},
+    "JOP": {"fillColor": "#FF9800", "textColor": "#000000"},
+    "RC": {"fillColor": "#FFA726", "textColor": "#000000"},
+    "REC": {"fillColor": "#FFA726", "textColor": "#000000"},
+    "RJOP": {"fillColor": "#FF9800", "textColor": "#000000"},
+    "RHN": {"fillColor": "#FFA726", "textColor": "#000000"},
+    "JSOL": {"fillColor": "#FFA726", "textColor": "#000000"},
+    "TT_FLOT": {"fillColor": "#00BCD4", "textColor": "#000000"},
+    "ASA": {"fillColor": "#EC407A", "textColor": "#FFFFFF"},
+    "MO": {"fillColor": "#D32F2F", "textColor": "#FFFFFF"},
+    "CM": {"fillColor": "#D32F2F", "textColor": "#FFFFFF"},
+    "CPAT": {"fillColor": "#D32F2F", "textColor": "#FFFFFF"},
+    "ADOP": {"fillColor": "#D32F2F", "textColor": "#FFFFFF"},
+    "TP": {"fillColor": "#64748B", "textColor": "#FFFFFF"},
+    "FORM": {"fillColor": "#3F51B5", "textColor": "#FFFFFF"},
+}
 
 COL_COMPTE_ABSENT_DESCRIPTION = (
     "Si cochée, les agents indiquant cette activité (ou rattachés à un événement collectif de ce type) "
@@ -115,8 +141,8 @@ est_we = (jour.weekday() >= 5)
 est_jf = bool($Est_Ferie)
 jour_nom = $Jour or ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'][jour.weekday()]
 sans_we = {"ASEN", "ASIE", "ST", "DT", "JFT"}
-demi_codes = {"JTEL", "CA", "RT", "RH", "JOP", "RC", "ASA", "AM", "TP"}
-conges_preservant_jop = {"CA", "CA N-1", "RT", "FRAC", "RC", "ASA"}
+demi_codes = {"CA", "CAEX", "CAMA", "FRAC", "RTT", "RH", "RC", "JOP", "RJOP", "REC", "RHN", "TT_FLOT", "ASA", "MO", "TP"}
+conges_preservant_jop = {"CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA"}
 demis_creneaux = {"Matin uniquement", "Après-midi uniquement"}
 
 demandes_par_agent = {}
@@ -222,7 +248,7 @@ def etat(agent, d_list, autre_demi):
     if est_jf:
         return "JF"
     if est_we:
-        return "RH"
+        return "Repos"
 
     return jop_cycle(agent, autre_demi) or tp_cycle(agent, autre_demi)
 
@@ -366,7 +392,7 @@ return " | ".join(alertes)"""
 
 FORMULE_HELPER_COMPTEURS = f"""import json
 code = $Code_Agent
-counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "FORM", "ASA", "AM", "TP")}}
+counts = {{k: 0.0 for k in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "REC", "RJOP", "RHN", "JSOL", "TT_FLOT", "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP", "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP")}}
 if not code:
     return json.dumps(counts)
 
@@ -377,16 +403,25 @@ exact_map = {{
     "ASEN": "ASEN", "1/2 ASEN": "ASEN",
     "ASIE": "ASIE", "1/2 ASIE": "ASIE",
     "RC": "RC", "1/2 RC": "RC",
-    "JTEL": "JTEL", "1/2 JTEL": "JTEL",
+    "REC": "REC", "1/2 REC": "REC",
+    "RJOP": "RJOP", "1/2 RJOP": "RJOP",
+    "RHN": "RHN", "1/2 RHN": "RHN",
+    "JSOL": "JSOL",
+    "TT_FLOT": "TT_FLOT", "1/2 TT_FLOT": "TT_FLOT",
     "CA": "CA", "1/2 CA": "CA",
-    "CA N-1": "CA_N_1", "1/2 CA N-1": "CA_N_1",
+    "CAEX": "CAEX", "1/2 CAEX": "CAEX",
+    "CAMA": "CAMA", "1/2 CAMA": "CAMA",
     "FRAC": "FRAC", "1/2 FRAC": "FRAC",
-    "RT": "RT", "1/2 RT": "RT",
+    "CET": "CET",
+    "RTT": "RTT", "1/2 RTT": "RTT",
     "JOP": "JOP", "1/2 JOP": "JOP",
     "FORM": "FORM", "1/2 FORM": "FORM",
     "FORMATION": "FORM", "1/2 FORMATION": "FORM",
     "ASA": "ASA", "1/2 ASA": "ASA",
-    "AM": "AM", "1/2 AM": "AM",
+    "MO": "MO", "1/2 MO": "MO",
+    "CM": "CM",
+    "CPAT": "CPAT",
+    "ADOP": "ADOP",
     "TP": "TP", "1/2 TP": "TP",
 }}
 
@@ -401,7 +436,7 @@ for p in {TABLE_PLANNING}.all:
 
 return json.dumps({{k: (int(v) if v.is_integer() else v) for k, v in counts.items()}})"""
 
-FORMULE_STATUT_VALIDATION = """conges = {"CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP"}
+FORMULE_STATUT_VALIDATION = """conges = {"CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA", "MO", "CM", "CPAT", "ADOP", "TP"}
 we_feries = {"ST", "DT", "JFT"}
 mc = " ".join(str($Motif_Conge or "").upper().replace("1/2", "").split())
 al = " ".join(str($Activite_Libre or "").upper().replace("1/2", "").split())
@@ -425,7 +460,7 @@ if code:
     return "En attente" if code in conges else "Validée"
 return "En attente" """.strip()
 
-FORMULE_TYPE_DEMANDE = """conges = {"CA", "CA N-1", "RT", "FRAC", "RH", "JOP", "RC", "RR", "ASA", "AM", "TP"}
+FORMULE_TYPE_DEMANDE = """conges = {"CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "RH", "JOP", "RC", "REC", "RJOP", "RHN", "JSOL", "ASA", "MO", "CM", "CPAT", "ADOP", "TP"}
 we_feries = {"ST", "DT", "JFT"}
 mc = " ".join(str($Motif_Conge or "").upper().replace("1/2", "").split())
 al = " ".join(str($Activite_Libre or "").upper().replace("1/2", "").split())
@@ -546,17 +581,24 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "isFormula": True,
         "formula": FORMULE_HELPER_COMPTEURS,
     })
-    for cle_compteur in ("ST", "DT", "JFT", "ASEN", "ASIE", "RC", "JTEL", "CA", "FRAC", "RT", "CA_N_1", "JOP", "FORM", "ASA", "AM", "TP"):
-        _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, cle_compteur, {
+    for cle_compteur in (
+        "ST", "DT", "JFT", "ASEN", "ASIE", "RC", "REC", "RJOP", "RHN", "JSOL",
+        "TT_FLOT", "CA", "CAEX", "CAMA", "FRAC", "CET", "RTT", "JOP",
+        "FORM", "ASA", "MO", "CM", "CPAT", "ADOP", "TP",
+    ):
+        props_compteur = {
             "type": "Numeric",
             "isFormula": True,
             "formula": f'import json\nreturn json.loads($gristHelper_Compteurs).get("{cle_compteur}", 0) if $gristHelper_Compteurs else 0',
-        })
+        }
+        if cle_compteur == "FRAC":
+            props_compteur["label"] = "CA-FRAC"
+        _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, cle_compteur, props_compteur)
     _upsert_colonne(actions, cols_syn, TABLE_SYNTHESE, "Total_Conges", {
         "label": "Total congés",
         "type": "Numeric",
         "isFormula": True,
-        "formula": "($CA or 0) + ($CA_N_1 or 0) + ($FRAC or 0)",
+        "formula": "($CA or 0) + ($CAEX or 0) + ($CAMA or 0) + ($FRAC or 0) + ($CET or 0)",
     })
     for col_id, expr, ctype in (
         ("Brigade", "ag = Agents.lookupOne(Nom=$Agent)\nreturn ag.Brigade if ag else ''", "Text"),
@@ -684,7 +726,10 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Motif_Conge", {
         "type": "Choice",
         "isFormula": False,
-        "widgetOptions": json.dumps({"choices": MOTIFS_CONGE_CHOICES}),
+        "widgetOptions": json.dumps({
+            "choices": MOTIFS_CONGE_CHOICES,
+            "choiceOptions": MOTIFS_CONGE_CHOICE_OPTIONS,
+        }),
     })
     _upsert_colonne(actions, cols_dem, "Demandes_Periodes", "Statut_Validation", {
         "type": "Choice",
