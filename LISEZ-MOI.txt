@@ -1,6 +1,7 @@
-Export du planning partagé (version portable Windows)
+Export du planning partagé (version portable Windows en mode console)
 
 Ce dossier autonome fonctionne sur tout poste Windows (64 bits) sans droits administrateur et sans Python installé.
+L'archive portable est téléchargeable directement depuis la page « 🛡️ Espace Encadrants » du document Grist (bloc Fiche « 📦 Outil d'export Excel portable (Windows) »).
 
 1. Extraire tout le dossier avant utilisation
 Faites un clic droit sur le fichier Export_Planning_partage_portable.zip puis choisissez « Extraire tout... » vers votre dossier Documents.
@@ -10,10 +11,10 @@ Ne lancez pas le programme directement depuis l'archive compressée et ne dépla
 Double-cliquez sur Export_Planning_partage.exe.
 Si Windows affiche l'écran « Windows a protégé votre ordinateur » (SmartScreen), cliquez sur « Informations complémentaires » puis sur « Exécuter quand même ».
 
-3. Renseigner votre clé API Grist personnelle
-Au premier lancement, une fenêtre vous invite à vérifier l'adresse Grist et l'identifiant du document, puis à coller votre clé API Grist personnelle.
-Cliquez sur le bouton « Ouvrir mon profil Grist dans le navigateur » pour récupérer votre clé dans la rubrique « Clé API » de votre profil.
-Lorsque la case « Mémoriser ma clé API sur ce poste » est cochée, votre clé est chiffrée via le coffre utilisateur Windows (DPAPI) dans votre profil personnel.
-Si vous utilisez un poste partagé, décochez cette option avant de valider afin qu'aucune clé ne soit enregistrée sur le poste.
+3. Renseigner vos paramètres Grist et votre clé API personnelle dans la console
+Au premier lancement, une fenêtre console guidée vous invite à confirmer l'adresse du serveur Grist, l'identifiant du document, l'année du planning (sur 4 chiffres) et à coller votre clé API Grist personnelle (récupérée dans la rubrique « Clé API » de votre profil Grist).
+Sous Windows, un simple clic droit dans la fenêtre console colle la clé copiée dans le presse-papiers.
+Si vous acceptez la mémorisation sur le poste (réponse par défaut), votre clé est chiffrée via le coffre utilisateur Windows (DPAPI) dans votre profil personnel.
+Si vous utilisez un poste partagé, répondez « n » afin qu'aucune clé ne soit enregistrée sur le poste.
 
-Aux lancements suivants, le classeur Excel du planning partagé est généré à côté du programme (ou dans votre Bureau / Documents si le dossier est en lecture seule) et s'ouvre automatiquement dans Excel.
+Aux lancements suivants, la console affiche l'avancement, génère le classeur Excel du planning partagé à côté du programme (ou dans votre Bureau / Documents si le dossier est en lecture seule) et l'ouvre automatiquement dans Excel. En cas d'erreur, le message reste affiché jusqu'à l'appui sur la touche Entrée.

@@ -80,6 +80,7 @@ RESSOURCES_ACL = [
     {"tableId": "Jours_Feries", "colIds": "*"},
     {"tableId": "Vacances_Scolaires", "colIds": "*"},
     {"tableId": "Acces_Gestionnaires", "colIds": "*"},
+    {"tableId": "Ressources_Gestionnaires", "colIds": "*"},
     {"tableId": "Evenements_Collectifs", "colIds": "*"},
     {"tableId": "Types_Evenements", "colIds": "*"},
 ]
@@ -230,6 +231,11 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         # 1. Tables réservées aux encadrants
         {"resource": r("Acces_Gestionnaires"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": 1.0, "memo": "Espace Encadrants"},
         {"resource": r("Acces_Gestionnaires"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": 2.0, "memo": "Accès strictement réservé aux encadrants"},
+
+        # 1 bis. Table Ressources_Gestionnaires : écriture réservée à OWNER, lecture seule aux encadrants actifs
+        {"resource": r("Ressources_Gestionnaires"), "permissionsText": "+R+U+C+D", "aclFormula": "user.Access == OWNER", "rulePos": 2.1, "memo": "OWNER : pleins pouvoirs sur Ressources_Gestionnaires et pièces jointes"},
+        {"resource": r("Ressources_Gestionnaires"), "permissionsText": "+R-U-C-D", "aclFormula": "user.Agent and user.Agent.Actif and user.Agent.Est_Encadrant", "rulePos": 2.2, "memo": "Encadrants actifs : lecture seule sur Ressources_Gestionnaires"},
+        {"resource": r("Ressources_Gestionnaires"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": 2.3, "memo": "Accès refusé par défaut sur Ressources_Gestionnaires"},
     ]
 
     pos = 3.0

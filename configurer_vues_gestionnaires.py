@@ -164,8 +164,32 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         api_url, headers, doc_id, v_acc, t_ges, "custom", "🛡️ Tableau de bord encadrants",
         options=construire_options_renderhtml(cols_ref[("Acces_Gestionnaires", "Accueil_Gestionnaires_HTML")]),
     )
-    appliquer_layout_vue(api_url, headers, doc_id, v_acc, {"children": [{"size": 100, "leaf": s_acc}], "collapsed": []})
-    resultats[VUE_ESPACE_ENCADRANTS] = {"view_id": v_acc, "section_ids": [s_acc]}
+    sec_ids_acc = [s_acc]
+    layout_acc = {"children": [{"size": 100, "leaf": s_acc}], "collapsed": []}
+    t_res_ges = tables_ref.get("Ressources_Gestionnaires")
+    if t_res_ges:
+        secs_v_acc = _lire_table(api_url, headers, doc_id, "_grist_Views_section")
+        sec_fiche_res = next(
+            (
+                s for s in secs_v_acc
+                if s["fields"].get("parentId") == v_acc
+                and s["fields"].get("tableRef") == t_res_ges
+                and s["fields"].get("parentKey") == "single"
+            ),
+            None,
+        )
+        if sec_fiche_res is not None and sec_fiche_res["id"] != s_acc:
+            s_res_id = sec_fiche_res["id"]
+            layout_acc = {
+                "children": [
+                    {"size": 72, "leaf": s_acc},
+                    {"size": 28, "leaf": s_res_id},
+                ],
+                "collapsed": [],
+            }
+            sec_ids_acc.append(s_res_id)
+    appliquer_layout_vue(api_url, headers, doc_id, v_acc, layout_acc)
+    resultats[VUE_ESPACE_ENCADRANTS] = {"view_id": v_acc, "section_ids": sec_ids_acc}
 
     # Pages 8 à 10 et 12 : Widgets pleine page adossés à Acces_Gestionnaires
     for nom_vue, pos, titre_sec, html_code, anciens in (

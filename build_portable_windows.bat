@@ -55,7 +55,7 @@ if exist "LISEZ-MOI.txt" (
     copy /y "LISEZ-MOI.txt" "dist\Export_Planning_partage\LISEZ-MOI.txt" >nul
 )
 
-"%PYTHON_CMD%" -c "import os, zipfile; src='dist/Export_Planning_partage'; tmp='Export_Planning_partage_portable.tmp.zip'; dst='Export_Planning_partage_portable.zip'; zf=zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_DEFLATED); [zf.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), 'dist')) for r, _, fs in os.walk(src) for f in fs]; zf.close(); os.replace(tmp, dst); sz=os.path.getsize(dst); assert sz > 0; mb=sz/1048576; print(f'Archive generee : {dst} ({mb:.2f} Mo)'); mb > 20 and print('[AVERTISSEMENT] Taille de l\'archive superieure a 20 Mo.')"
+"%PYTHON_CMD%" -c "import os, zipfile; src='dist/Export_Planning_partage'; tmp='Export_Planning_partage_portable.tmp.zip'; dst='Export_Planning_partage_portable.zip'; zf=zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_DEFLATED); [zf.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), 'dist')) for r, _, fs in os.walk(src) for f in fs]; zf.close(); os.replace(tmp, dst); sz=os.path.getsize(dst); assert sz > 0; mb=sz/1048576; print(f'Archive generee : {dst} ({mb:.2f} Mo)'); mb > 10 and print('[AVERTISSEMENT] Taille de l\'archive superieure a 10 Mo.')"
 if %ERRORLEVEL% neq 0 (
     echo [ERREUR] La creation de Export_Planning_partage_portable.zip a echoue.
     if exist "Export_Planning_partage_portable.tmp.zip" del /f /q "Export_Planning_partage_portable.tmp.zip"

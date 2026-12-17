@@ -17,6 +17,7 @@ import argparse
 from config import DOC_ID, PLANNING_ANNEE, get_grist_credentials
 from configurer_colonnes import configurer_colonnes
 from configurer_droits_planning import configurer_droits_planning
+from configurer_ressources_gestionnaires import configurer_ressources_gestionnaires
 from configurer_vues_agents import configurer_vues_agents
 from configurer_vues_gestionnaires import configurer_vues_gestionnaires
 from creer_planning_partage import initialiser_classeur
@@ -36,14 +37,17 @@ def deployer_planning(doc_id=DOC_ID, annee=PLANNING_ANNEE, skip_acl=False):
     print("=== [3/5] Déploiement des vues agents ===")
     vues_agents = configurer_vues_agents(api_url=api_url, headers=headers, doc_id=doc_cible, annee=annee)
 
-    print("=== [4/5] Déploiement des vues gestionnaires ===")
+    print("=== [4/6] Déploiement des vues gestionnaires ===")
     vues_ges = configurer_vues_gestionnaires(api_url=api_url, headers=headers, doc_id=doc_cible, annee=annee)
+
+    print("=== [5/6] Déploiement de la table et Fiche Ressources_Gestionnaires ===")
+    ressources_ges = configurer_ressources_gestionnaires(api_url=api_url, headers=headers, doc_id=doc_cible)
 
     acl_info = None
     if skip_acl:
-        print("=== [5/5] Règles ACL ignorées (--skip-acl) ===")
+        print("=== [6/6] Règles ACL ignorées (--skip-acl) ===")
     else:
-        print("=== [5/5] Sauvegarde et application des règles ACL ===")
+        print("=== [6/6] Sauvegarde et application des règles ACL ===")
         acl_info = configurer_droits_planning(api_url=api_url, headers=headers, doc_id=doc_cible, annee=annee)
 
     print(f"\nDéploiement terminé avec succès sur le document {doc_cible}.")
@@ -52,6 +56,7 @@ def deployer_planning(doc_id=DOC_ID, annee=PLANNING_ANNEE, skip_acl=False):
         "nb_ops_colonnes": nb_ops,
         "vues_agents": vues_agents,
         "vues_gestionnaires": vues_ges,
+        "ressources_gestionnaires": ressources_ges,
         "acl": acl_info,
     }
 

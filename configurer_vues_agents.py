@@ -54,6 +54,7 @@ TABLES_BRUTES_A_MASQUER = frozenset({
     "Vues_Agents_HTML",
     "Lecteurs_Externes",
     "Permanences_PAP",
+    "Ressources_Gestionnaires",
 })
 
 
