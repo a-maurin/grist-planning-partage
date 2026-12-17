@@ -662,7 +662,7 @@ def test_deployer_planning_complet_idempotent_sans_id_en_dur(monkeypatch, tmp_pa
         (cva.VUE_RYTHME, 1),
         (cva.VUE_MA_SYNTHESE, 1),
         (cva.VUE_AIDE, 0),
-        (cvg.VUE_ESPACE_GESTIONNAIRES, 0),
+        (cvg.VUE_ESPACE_ENCADRANTS, 0),
         (cvg.VUE_ARBITRAGE, 1),
         (cvg.VUE_HISTORIQUE, 1),
         (cvg.VUE_SAISIE_TIERS, 1),
@@ -1030,3 +1030,208 @@ def test_configurer_page_aide_legende_patch_retourne_null(monkeypatch):
     fal.configurer_page_aide_legende(api_url="https://mock.grist/api", headers={"Authorization": "Bearer test"})
     assert any(t == "Planning_HTML" for t, _ in server.col_patch_calls)
     assert any(v["fields"].get("name") == "❓ Aide et légende" for v in server.meta["_grist_Views"])
+
+
+def test_lot3b_gouvernance_encadrants_owner_renommage_et_widgets(monkeypatch, tmp_path):
+    """Vérifie les 3 profils ACL, 0 référence Est_Gestionnaire, le renommage idempotent et le garde-fou JS."""
+    import configurer_droits_planning as cdp
+    import configurer_vues_gestionnaires as cvg
+    from widgets.arbitrage_conges_html import generer_widget_arbitrage_conges
+    from widgets.formulaire_html import (
+        generer_widget_formulaire_demande,
+        generer_widget_formulaire_evenement,
+        generer_widget_formulaire_tiers,
+    )
+    from widgets.formule_aide_legende import FORMULE_AIDE_LEGENDE_HTML
+    from widgets.formule_synthese_html import FORMULE_ACCUEIL_GESTIONNAIRES_HTML, FORMULE_SYNTHESE_HTML
+    from widgets.gestion_agents_html import generer_widget_gestion_agents
+    from widgets.historique_gestionnaires_html import generer_widget_historique_gestionnaires
+    from widgets.ma_synthese_html import generer_widget_ma_synthese
+    from widgets.mes_saisies_html import generer_widget_mes_saisies
+    from widgets.planning_interactif_html import generer_widget_planning_interactif
+    from widgets.rythme_html import generer_widget_rythme_travail
+
+    # 1. Delta /access sur les 3 profils : OWNER technique, encadrant actif (editors), agent standard actif (editors)
+    agents_records = [
+        {"id": 1, "fields": {"Nom": "Alice MARTIN", "Email": "admin@exemple.fr", "Actif": True, "Est_Encadrant": False}},
+        {"id": 2, "fields": {"Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Actif": True, "Est_Encadrant": True}},
+        {"id": 3, "fields": {"Nom": "Claire BERNARD", "Email": "claire.bernard@exemple.fr", "Actif": True, "Est_Encadrant": False}},
+        {"id": 4, "fields": {"Nom": "Ex Agent", "Email": "ex@exemple.fr", "Actif": False, "Est_Encadrant": True}},
+    ]
+    delta = cdp.construire_delta_acces_document(agents_records, owner_email="admin@exemple.fr")
+    assert delta == {
+        "users": {
+            "everyone@getgrist.com": None,
+            "admin@exemple.fr": "owners",
+            "bob.dupont@exemple.fr": "editors",
+            "claire.bernard@exemple.fr": "editors",
+        }
+    }
+
+    # 2. Aucune référence Est_Gestionnaire dans les règles ACL générées + évaluation des 3 profils
+    res_map = {(r["tableId"], r["colIds"]): idx for idx, r in enumerate(cdp.RESSOURCES_ACL, start=1)}
+    regles = cdp.construire_regles_acl(res_map, annee=2027)
+    for reg in regles:
+        assert "Est_Gestionnaire" not in str(reg.get("aclFormula", ""))
+        assert "Est_Gestionnaire" not in str(reg.get("memo", ""))
+
+    def _eval_acl(formula, access, actif, est_enc):
+        user = SimpleNamespace(
+            Access=access,
+            Agent=SimpleNamespace(Actif=actif, Est_Encadrant=est_enc),
+        )
+        return bool(eval(formula, {"OWNER": "owners"}, {"user": user}))
+
+    # Profil 1 : OWNER technique avec Est_Encadrant=False
+    assert _eval_acl(cdp.EST_GESTIONNAIRE, "owners", True, False) is True
+    assert _eval_acl(cdp.EST_NON_GESTIONNAIRE, "owners", True, False) is False
+    assert _eval_acl("user.Access != OWNER", "owners", True, False) is False
+    # Profil 2 : Encadrant actif en editors (-S appliqué)
+    assert _eval_acl(cdp.EST_GESTIONNAIRE, "editors", True, True) is True
+    assert _eval_acl(cdp.EST_NON_GESTIONNAIRE, "editors", True, True) is False
+    assert _eval_acl("user.Access != OWNER", "editors", True, True) is True
+    # Profil 3 : Agent standard actif en editors (-S appliqué)
+    assert _eval_acl(cdp.EST_GESTIONNAIRE, "editors", True, False) is False
+    assert _eval_acl(cdp.EST_NON_GESTIONNAIRE, "editors", True, False) is True
+    assert _eval_acl("user.Access != OWNER", "editors", True, False) is True
+
+    # 3. Renommage idempotent en place de '🛡️ Espace Gestionnaires' -> '🛡️ Espace Encadrants' sur 2 passes
+    server = _MockGristServer("DOC_RENOMMAGE")
+    for tid in (
+        "Acces_Gestionnaires", "Evenements_Collectifs", "Parametres",
+        "Parametres_Synthese", "Types_Evenements", "Referentiel_Codes",
+        "Jours_Feries", "Vacances_Scolaires",
+    ):
+        server.tables[tid] = {"id": len(server.tables) + 1, "cols": {}, "col_fields": {}, "records": []}
+    server.tables["Acces_Gestionnaires"]["cols"] = {"Synthese_Html": 501, "Accueil_Gestionnaires_HTML": 502}
+    server.tables["Acces_Gestionnaires"]["col_fields"] = {
+        "Synthese_Html": {"label": "Synthese_Html"},
+        "Accueil_Gestionnaires_HTML": {"label": "Accueil_Gestionnaires_HTML"},
+    }
+    server.tables["Parametres_Synthese"]["cols"] = {
+        "Ordre": 601, "Code": 602, "Libelle": 603, "Famille": 604, "Afficher_Synthese": 605,
+    }
+    # Pré-créer une ancienne vue '🛡️ Espace Gestionnaires' + section custom + page
+    server.meta["_grist_Views"].append({"id": 18, "fields": {"name": "🛡️ Espace Gestionnaires", "type": "empty", "layoutSpec": ""}})
+    server.meta["_grist_Pages"].append({"id": 17, "fields": {"viewRef": 18, "pagePos": 5.0, "indentation": 0}})
+    server.meta["_grist_Views_section"].append({
+        "id": 44,
+        "fields": {
+            "parentId": 18,
+            "tableRef": server.tables["Acces_Gestionnaires"]["id"],
+            "parentKey": "custom",
+            "title": "🛡️ Tableau de bord gestionnaires",
+        },
+    })
+
+    monkeypatch.setattr(cvg, "DOC_ID", "DOC_RENOMMAGE")
+    monkeypatch.setattr("requests.get", server.get)
+    monkeypatch.setattr("requests.post", server.post)
+    monkeypatch.setattr("requests.patch", server.patch)
+
+    res1 = cvg.configurer_vues_gestionnaires(api_url="https://mock.grist/api", headers={"Authorization": "Bearer test"}, doc_id="DOC_RENOMMAGE", annee=2027)
+    nb_vues_1 = len(server.meta["_grist_Views"])
+    nb_pages_1 = len(server.meta["_grist_Pages"])
+    nb_secs_1 = len(server.meta["_grist_Views_section"])
+    assert res1[cvg.VUE_ESPACE_ENCADRANTS]["view_id"] == 18
+    vue_18 = next(v for v in server.meta["_grist_Views"] if v["id"] == 18)
+    assert vue_18["fields"]["name"] == "🛡️ Espace Encadrants"
+
+    res2 = cvg.configurer_vues_gestionnaires(api_url="https://mock.grist/api", headers={"Authorization": "Bearer test"}, doc_id="DOC_RENOMMAGE", annee=2027)
+    assert res2[cvg.VUE_ESPACE_ENCADRANTS]["view_id"] == 18
+    assert len(server.meta["_grist_Views"]) == nb_vues_1
+    assert len(server.meta["_grist_Pages"]) == nb_pages_1
+    assert len(server.meta["_grist_Views_section"]) == nb_secs_1
+    assert "Acces_Gestionnaires" in server.tables
+    assert "Accueil_Gestionnaires_HTML" in server.tables["Acces_Gestionnaires"]["cols"]
+
+    # 4. Vérification globale des widgets JS et du garde-fou dernier encadrant actif
+    for gen in (generer_widget_formulaire_demande, generer_widget_ma_synthese, generer_widget_rythme_travail):
+        js = gen()["_js"]
+        assert "Est_Gestionnaire" not in js
+        assert "Est_Encadrant === true" in js
+        assert 'fetchTable("Acces_Gestionnaires")' in js
+
+    for gen in (
+        generer_widget_formulaire_tiers,
+        generer_widget_formulaire_evenement,
+        generer_widget_planning_interactif,
+        generer_widget_mes_saisies,
+        generer_widget_historique_gestionnaires,
+    ):
+        assert "Est_Gestionnaire" not in gen()["_js"]
+
+    arb_js = generer_widget_arbitrage_conges()["_js"]
+    assert "Est_Gestionnaire" not in arb_js
+    assert "Est_Encadrant !== true" in arb_js
+
+    assert "🛡️ Espace Encadrants" in FORMULE_ACCUEIL_GESTIONNAIRES_HTML
+    assert "Espace gestionnaires" not in FORMULE_ACCUEIL_GESTIONNAIRES_HTML
+    assert "Est_Gestionnaire" not in FORMULE_SYNTHESE_HTML
+    assert "Est_Gestionnaire" not in FORMULE_AIDE_LEGENDE_HTML
+
+    ga_spec = generer_widget_gestion_agents()
+    assert "gaEstGestionnaire" not in ga_spec["_html"]
+    assert "Est_Gestionnaire" not in ga_spec["_js"]
+    assert "Impossible de désactiver le dernier encadrant actif." in ga_spec["_js"]
+    assert "Impossible de retirer le statut Encadrant au dernier encadrant actif." in ga_spec["_js"]
+
+    # 5. Test DOM headless Chrome/Edge sur le garde-fou dernier encadrant actif (si navigateur disponible)
+    from tests.unit.test_widgets_headless import _trouver_navigateur_headless, _run_widget_in_headless_chrome
+
+    if _trouver_navigateur_headless():
+        tables_ga = {
+            "Acces_Gestionnaires": {"id": [1], "Titre": ["Espace Encadrants"]},
+            "Agents": {
+                "id": [1, 2],
+                "Nom": ["Alice MARTIN", "Bob DUPONT"],
+                "Email": ["admin@exemple.fr", "bob.dupont@exemple.fr"],
+                "Initiales": ["A.MA", "B.DU"],
+                "Code": ["AM", "BD"],
+                "Brigade": ["Site Nord", "Site Nord"],
+                "Actif": [True, True],
+                "Est_Encadrant": [False, True],
+                "Est_Connecte": [True, False],
+                "Ordre_Affichage": [1, 2],
+                "Quotite_Travail": ["100 %", "100 %"],
+                "Rythme_Actif": ["5 jours (temps plein classique)", "5 jours (temps plein classique)"],
+                "TP_Jours_Actif": ["", ""],
+            },
+            "Synthese": {"id": [1, 2], "Agent": ["Alice MARTIN", "Bob DUPONT"], "Code_Agent": ["AM", "BD"]},
+        }
+        mock_ga = f"""
+        window.__TABLES = {json.dumps(tables_ga)};
+        window.__GA_ACTIONS = [];
+        window.grist = {{
+          ready: function() {{}},
+          onRecords: function() {{}},
+          docApi: {{
+            fetchTable: function(name) {{ return Promise.resolve(window.__TABLES[name] || {{id: []}}); }},
+            applyUserActions: function(acts) {{ window.__GA_ACTIONS.push(acts); return Promise.resolve({{retValues: []}}); }}
+          }}
+        }};
+        """
+        test_ga_js = """
+        setTimeout(function() {
+          var btnAsk = document.querySelector('button[data-act="ask-toggle"][data-id="2"]');
+          if (btnAsk) btnAsk.click();
+          setTimeout(function() {
+            var btnConf = document.querySelector('button[data-act="confirm-toggle"][data-id="2"]');
+            if (btnConf) btnConf.click();
+            setTimeout(function() {
+              var out = document.createElement("pre");
+              out.id = "GA_GUARD_RESULT";
+              out.textContent = JSON.stringify({
+                banner: document.getElementById("gaBanner").textContent,
+                actionsCount: window.__GA_ACTIONS.length
+              });
+              document.body.appendChild(out);
+            }, 150);
+          }, 100);
+        }, 400);
+        """
+        dom_ga = _run_widget_in_headless_chrome(tmp_path, ga_spec, mock_ga, test_ga_js)
+        raw_ga = dom_ga.split('id="GA_GUARD_RESULT">')[1].split("</pre>")[0]
+        res_ga = json.loads(raw_ga)
+        assert "dernier encadrant actif" in res_ga["banner"]
+        assert res_ga["actionsCount"] == 0

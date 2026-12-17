@@ -160,7 +160,7 @@ window.grist = {{
       if (tbl === "Agents") {{
         return {{
           id: [1], Nom: ["Alice MARTIN"], Code: ["AM"], Actif: [true],
-          Est_Gestionnaire: [{"true" if is_manager else "false"}],
+          Est_Encadrant: [{"true" if is_manager else "false"}],
           Est_Connecte: [true], Validation_Conges_Active: [true],
         }};
       }}
@@ -289,7 +289,7 @@ window.grist = {{
       if (tbl === "Agents") {{
         return {{
           id: [1], Nom: ["Alice MARTIN"], Code: ["AM"], Actif: [true],
-          Est_Gestionnaire: [false], Est_Connecte: [true], Validation_Conges_Active: [true],
+          Est_Encadrant: [false], Est_Connecte: [true], Validation_Conges_Active: [true],
           Rythme_Actif: ["4 jours (1 repos par semaine)"], Jour_JOP_Actif: ["Mercredi"],
           Demi_Jour_JOP_Actif: ["Journée entière"],
           Date_Premier_JOP_Actif: [null],

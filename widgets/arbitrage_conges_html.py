@@ -1455,9 +1455,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     let accessDenied = false;
     if (tables.accesDenied) {
       accessDenied = true;
-    } else if (flagged.length === 1 && flagged[0].Est_Gestionnaire === false && activeAgents.length === 1) {
+    } else if (flagged.length === 1 && flagged[0].Est_Encadrant !== true && activeAgents.length === 1) {
       accessDenied = true;
-    } else if (activeAgents.length === 1 && activeAgents[0].Est_Gestionnaire === false) {
+    } else if (activeAgents.length === 1 && activeAgents[0].Est_Encadrant !== true) {
       accessDenied = true;
     }
 

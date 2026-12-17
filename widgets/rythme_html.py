@@ -995,11 +995,19 @@ def generer_widget_rythme_travail(agents_choices=None):
 
       const flagged = rows.filter((r) => r.Est_Connecte === true);
       if (flagged.length === 1) {{
-        isManager = flagged[0].Est_Gestionnaire === true || rows.length > 1;
+        isManager = flagged[0].Est_Encadrant === true || rows.length > 1;
       }} else if (rows.length === 1) {{
-        isManager = rows[0].Est_Gestionnaire === true;
+        isManager = rows[0].Est_Encadrant === true;
       }} else {{
         isManager = true;
+      }}
+      if (!isManager && rows.length === 1) {{
+        try {{
+          const acc = await grist.docApi.fetchTable("Acces_Gestionnaires");
+          if (acc && Array.isArray(acc.id) && acc.id.length > 0) {{
+            isManager = true;
+          }}
+        }} catch (e) {{}}
       }}
       const refRow = flagged.length === 1 ? flagged[0] : rows[0];
       const rawValAct = refRow

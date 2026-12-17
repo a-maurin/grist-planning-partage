@@ -6,7 +6,7 @@ Configuration automatique des droits d'accès granulaires dans Grist (planning p
 
 Principes de sécurité :
 1. Verrouillage de la structure (-S) pour tout utilisateur autre que les propriétaires ;
-2. Pilotage dynamique par l'attribut utilisateur user.Agent (Agents.Email, Actif, Est_Gestionnaire)
+2. Pilotage dynamique par l'attribut utilisateur user.Agent (Agents.Email, Actif, Est_Encadrant)
    sans aucun courriel figé dans les formules ACL ;
 3. Confidentialité stricte entre agents sur Demandes_Periodes, Synthese et les rythmes ;
 4. Sauvegarde JSON horodatée dans sauvegardes_acl/ avant toute écriture et restauration possible
@@ -39,9 +39,9 @@ USER_ATTR_AGENT = json.dumps({
     "charId": "Email",
 })
 
-EST_GESTIONNAIRE = "user.Access == OWNER or (user.Agent and user.Agent.Actif and user.Agent.Est_Gestionnaire)"
+EST_GESTIONNAIRE = "user.Access == OWNER or (user.Agent and user.Agent.Actif and user.Agent.Est_Encadrant)"
 EST_AGENT_ACTIF = "user.Agent and user.Agent.Actif"
-EST_NON_GESTIONNAIRE = "user.Access != OWNER and not (user.Agent and user.Agent.Actif and user.Agent.Est_Gestionnaire)"
+EST_NON_GESTIONNAIRE = "user.Access != OWNER and not (user.Agent and user.Agent.Actif and user.Agent.Est_Encadrant)"
 PROPRE_DEMANDE = "user.Agent and user.Agent.Actif and (rec.Courriel_agent == user.Email or rec.Agent == user.Agent.Nom)"
 PROPRE_AGENT = "user.Agent and user.Agent.Actif and (rec.Email == user.Email or rec.Nom == user.Agent.Nom)"
 
@@ -207,27 +207,27 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         # 0. Structure réservée aux propriétaires
         {"resource": r("*"), "permissionsText": "-S", "aclFormula": "user.Access != OWNER", "rulePos": 0.5, "memo": "Modification de structure réservée aux propriétaires"},
 
-        # 1. Tables réservées aux gestionnaires
-        {"resource": r("Acces_Gestionnaires"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": 1.0, "memo": "Espace gestionnaires"},
-        {"resource": r("Acces_Gestionnaires"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": 2.0, "memo": "Accès strictement réservé aux gestionnaires"},
+        # 1. Tables réservées aux encadrants
+        {"resource": r("Acces_Gestionnaires"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": 1.0, "memo": "Espace Encadrants"},
+        {"resource": r("Acces_Gestionnaires"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": 2.0, "memo": "Accès strictement réservé aux encadrants"},
     ]
 
     pos = 3.0
     for table_ges in ("Referentiel_Codes", "Parametres", "Jours_Feries", "Vacances_Scolaires", "Evenements_Collectifs", "Types_Evenements"):
-        regles.append({"resource": r(table_ges), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Gestionnaires pleins pouvoirs sur {table_ges}"})
-        regles.append({"resource": r(table_ges), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.5, "memo": f"Masqué aux non-gestionnaires ({table_ges})"})
+        regles.append({"resource": r(table_ges), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Encadrants pleins pouvoirs sur {table_ges}"})
+        regles.append({"resource": r(table_ges), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.5, "memo": f"Masqué aux non-encadrants ({table_ges})"})
         pos += 1.0
 
     # 2. Planning et Planning_HTML : lecture seule pour les agents actifs
     for table_ro in (TABLE_PLANNING, "Planning_HTML"):
-        regles.append({"resource": r(table_ro), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Gestionnaires pleins pouvoirs sur {table_ro}"})
+        regles.append({"resource": r(table_ro), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Encadrants pleins pouvoirs sur {table_ro}"})
         regles.append({"resource": r(table_ro), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": f"Lecture seule pour les agents actifs ({table_ro})"})
         regles.append({"resource": r(table_ro), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": f"Connexion requise ({table_ro})"})
         pos += 1.0
 
-    # 2 bis. Parametres_Synthese : lecture seule pour les agents actifs, gestion complète pour les gestionnaires
+    # 2 bis. Parametres_Synthese : lecture seule pour les agents actifs, gestion complète pour les encadrants
     regles.extend([
-        {"resource": r("Parametres_Synthese"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Gestionnaires pleins pouvoirs sur Parametres_Synthese"},
+        {"resource": r("Parametres_Synthese"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Encadrants pleins pouvoirs sur Parametres_Synthese"},
         {"resource": r("Parametres_Synthese"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": "Lecture des compteurs actifs pour les agents"},
         {"resource": r("Parametres_Synthese"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise sur Parametres_Synthese"},
     ])
@@ -235,7 +235,7 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
 
     # 3. Synthese : compteurs individuels pour l'agent connecté
     regles.extend([
-        {"resource": r(TABLE_SYNTHESE), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Gestionnaires pleins pouvoirs sur Synthese"},
+        {"resource": r(TABLE_SYNTHESE), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Encadrants pleins pouvoirs sur Synthese"},
         {"resource": r(TABLE_SYNTHESE), "permissionsText": "+R-U-C-D", "aclFormula": "user.Agent and user.Agent.Actif and (rec.Agent == user.Agent.Nom or rec.Code_Agent == user.Agent.Code)", "rulePos": pos + 0.3, "memo": "Consultation individuelle des compteurs"},
         {"resource": r(TABLE_SYNTHESE), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise sur Synthese"},
     ])
@@ -243,19 +243,19 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
 
     # 4. Demandes_Periodes (colonnes sensibles puis table)
     regles.extend([
-        {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Validation réservée aux gestionnaires"},
+        {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Validation réservée aux encadrants"},
         {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "+R-U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 0.3, "memo": "Lecture du statut de ses propres demandes"},
         {"resource": r("Demandes_Periodes", "Statut_Validation"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Connexion requise (Statut_Validation)"},
 
-        {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Gestionnaires : contrôle complet sur Annulation_Demandee"},
+        {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Encadrants : contrôle complet sur Annulation_Demandee"},
         {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "+R+U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 1.3, "memo": "Agent : droit de demander ou retirer l'annulation de ses propres demandes"},
         {"resource": r("Demandes_Periodes", "Annulation_Demandee"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 1.6, "memo": "Connexion requise (Annulation_Demandee)"},
 
-        {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Gestionnaires : contrôle complet sur Derniere_modification"},
+        {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Encadrants : contrôle complet sur Derniere_modification"},
         {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "+R+U", "aclFormula": PROPRE_DEMANDE, "rulePos": pos + 2.3, "memo": "Agent : mise à jour de Derniere_modification sur ses propres demandes"},
         {"resource": r("Demandes_Periodes", "Derniere_modification"), "permissionsText": "-R-U", "aclFormula": "", "rulePos": pos + 2.6, "memo": "Connexion requise (Derniere_modification)"},
 
-        {"resource": r("Demandes_Periodes"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 3.0, "memo": "Gestionnaires pleins pouvoirs sur Demandes_Periodes"},
+        {"resource": r("Demandes_Periodes"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 3.0, "memo": "Encadrants pleins pouvoirs sur Demandes_Periodes"},
         {"resource": r("Demandes_Periodes"), "permissionsText": "-C", "aclFormula": f"{EST_NON_GESTIONNAIRE} and (not user.Agent or (newRec.Courriel_agent != user.Email and newRec.Agent != user.Agent.Nom))", "rulePos": pos + 3.1, "memo": "Saisie uniquement en son propre nom"},
         {"resource": r("Demandes_Periodes"), "permissionsText": "-C", "aclFormula": f'{EST_NON_GESTIONNAIRE} and user.Agent and newRec.Statut_Validation != "En attente" and (newRec.Type_Demande == "WE / Férié" or (user.Agent.Validation_Conges_Active and newRec.Type_Demande != "Activité"))', "rulePos": pos + 3.2, "memo": "Un agent ne peut pas valider son propre WE/férié travaillé (ST/DT/JFT, même en prévisionnel) ni son congé lorsque la validation est active"},
         {"resource": r("Demandes_Periodes"), "permissionsText": "-C-U", "aclFormula": f"not newRec.Date_Debut or newRec.Date_Debut < {ts_deb} or newRec.Date_Debut >= {ts_fin} or (newRec.Date_Fin and (newRec.Date_Fin < {ts_deb} or newRec.Date_Fin >= {ts_fin}))", "rulePos": pos + 3.3, "memo": f"Saisie autorisée uniquement sur l'année {annee}"},
@@ -273,20 +273,55 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         {"resource": r("Agents", "Est_Connecte"), "permissionsText": "+R", "aclFormula": "user.Agent and (user.Access == OWNER or user.Agent.Actif) and (rec.Email == user.Email or rec.Nom == user.Agent.Nom)", "rulePos": pos, "memo": "Identification de la session courante"},
         {"resource": r("Agents", "Est_Connecte"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.2, "memo": "Masquage de Est_Connecte pour les tiers"},
 
-        {"resource": r("Agents", COLS_DEMANDE_RYTHME), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 0.5, "memo": "Gestionnaires : contrôle complet sur les demandes de rythme"},
+        {"resource": r("Agents", COLS_DEMANDE_RYTHME), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 0.5, "memo": "Encadrants : contrôle complet sur les demandes de rythme"},
         {"resource": r("Agents", COLS_DEMANDE_RYTHME), "permissionsText": "+R+U", "aclFormula": PROPRE_AGENT, "rulePos": pos + 0.7, "memo": "Modification de ses propres souhaits de rythme"},
 
-        {"resource": r("Agents", "Statut_Validation_Rythme"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Gestionnaires : contrôle complet sur Statut_Validation_Rythme"},
+        {"resource": r("Agents", "Statut_Validation_Rythme"), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.0, "memo": "Encadrants : contrôle complet sur Statut_Validation_Rythme"},
         {"resource": r("Agents", "Statut_Validation_Rythme"), "permissionsText": "+U", "aclFormula": f'{PROPRE_AGENT} and (newRec.Statut_Validation_Rythme == "En attente" or (not user.Agent.Validation_Conges_Active and newRec.Statut_Validation_Rythme == "Validé"))', "rulePos": pos + 1.2, "memo": "Soumission d'une demande de rythme ou application directe en mode libre"},
 
-        {"resource": r("Agents", COLS_RYTHME_ACTIF), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.5, "memo": "Gestionnaires : contrôle complet sur le rythme actif"},
+        {"resource": r("Agents", COLS_RYTHME_ACTIF), "permissionsText": "+R+U", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 1.5, "memo": "Encadrants : contrôle complet sur le rythme actif"},
         {"resource": r("Agents", COLS_RYTHME_ACTIF), "permissionsText": "+R+U", "aclFormula": f"{PROPRE_AGENT} and not user.Agent.Validation_Conges_Active", "rulePos": pos + 1.7, "memo": "Synchronisation du rythme actif par déclencheur en mode libre"},
 
-        {"resource": r("Agents"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Gestionnaires pleins pouvoirs sur Agents"},
+        {"resource": r("Agents"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 2.0, "memo": "Encadrants pleins pouvoirs sur Agents"},
         {"resource": r("Agents"), "permissionsText": "+R-U-C-D", "aclFormula": PROPRE_AGENT, "rulePos": pos + 2.3, "memo": "Lecture de sa propre fiche agent"},
         {"resource": r("Agents"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 2.6, "memo": "Connexion requise sur Agents"},
     ])
     return regles
+
+
+def construire_delta_acces_document(agents_records, owner_email=""):
+    """Construit le delta /access : everyone révoqué, OWNER technique unique, agents/encadrants en editors."""
+    owner_norm = str(owner_email or "").strip().lower()
+    emails = set()
+    for rec in agents_records or []:
+        fields = rec.get("fields", rec) if isinstance(rec, dict) else {}
+        if fields.get("Actif") is False:
+            continue
+        em = str(fields.get("Email") or "").strip().lower()
+        if em and "@" in em:
+            emails.add(em)
+
+    users_delta = {"everyone@getgrist.com": None}
+    for em in sorted(emails):
+        if em != owner_norm:
+            users_delta[em] = "editors"
+    if owner_norm:
+        users_delta[owner_norm] = "owners"
+    return {"users": users_delta}
+
+
+def configurer_acces_document(api_url, headers, doc_id=DOC_ID, owner_email=""):
+    """Applique via REST les droits document : OWNER technique exclusif et agents actifs en editors."""
+    agents_records = _lire_table(api_url, headers, doc_id, "Agents")
+    delta = construire_delta_acces_document(agents_records, owner_email=owner_email)
+    r = requests.patch(
+        f"{api_url}/docs/{doc_id}/access",
+        headers=headers,
+        json={"delta": delta},
+        timeout=REQUEST_TIMEOUT,
+    )
+    verifier_reponse_grist(r, "configuration accès document")
+    return delta
 
 
 def configurer_droits_planning(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE, dossier_sauvegardes=DOSSIER_SAUVEGARDES):

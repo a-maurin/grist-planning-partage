@@ -90,7 +90,7 @@ window.grist = {{
   docApi: {{
     async fetchTable(name) {{
       if (name === "Acces_Gestionnaires") return {{ id: [1], Titre: ["G"] }};
-      if (name === "Agents") return {{ id: [1], Nom: ["Claire BERNARD"], Code: ["CB"], Actif: [true], Est_Gestionnaire: [true], Est_Connecte: [true] }};
+      if (name === "Agents") return {{ id: [1], Nom: ["Claire BERNARD"], Code: ["CB"], Actif: [true], Est_Encadrant: [true], Est_Connecte: [true] }};
       if (name === "Planning_HTML") return {{ id: [1], Referentiel_UI_JSON: [JSON.stringify({{ types_evenements: [{{ id: 3, Nom: "Réunion" }}] }})] }};
       if (name === "Demandes_Periodes") {{
         return {{
@@ -223,7 +223,7 @@ window.grist = {{
   docApi: {{
     async fetchTable(name) {{
       if (name === "Acces_Gestionnaires") return {{ id: [1], Titre: ["G"] }};
-      if (name === "Agents") return {{ id: [1, 2, 3], Nom: ["Alice MARTIN", "Bob DUPONT", "Claire BERNARD"], Code: ["AM", "BD", "CB"], Actif: [true, true, true], Est_Gestionnaire: [true, true, true], Est_Connecte: [true, true, true] }};
+      if (name === "Agents") return {{ id: [1, 2, 3], Nom: ["Alice MARTIN", "Bob DUPONT", "Claire BERNARD"], Code: ["AM", "BD", "CB"], Actif: [true, true, true], Est_Encadrant: [true, true, true], Est_Connecte: [true, true, true] }};
       if (name === "Planning_HTML") return {{ id: [1], Referentiel_UI_JSON: [JSON.stringify({{ types_evenements: [{{ id: 3, Nom: "Réunion" }}] }})] }};
       if (name === "Demandes_Periodes") {{
         const cols = {{ id: [], Agent: [], Auteur_de_la_saisie: [], Type_Demande: [], Date_Debut: [], Date_Fin: [], Creneau: [], Motif_Conge: [], Activite_Libre: [], Motif: [], Statut_Validation: [], Annulation_Demandee: [], Inclure_WE_Feries: [], Commentaire: [], Motif_Refus: [], Date_de_saisie: [] }};

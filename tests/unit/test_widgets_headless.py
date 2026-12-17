@@ -29,7 +29,27 @@ from widgets.formulaire_html import generer_widget_formulaire_demande
 from widgets.gestion_agents_html import generer_widget_gestion_agents
 from widgets.planning_interactif_html import generer_widget_planning_interactif
 
-CHROME_BIN = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+def _trouver_navigateur_headless():
+    for candidate in ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    if sys.platform == "win32":
+        for env_var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            base = os.environ.get(env_var)
+            if not base:
+                continue
+            for rel in (
+                os.path.join("Google", "Chrome", "Application", "chrome.exe"),
+                os.path.join("Microsoft", "Edge", "Application", "msedge.exe"),
+            ):
+                p = os.path.join(base, rel)
+                if os.path.isfile(p):
+                    return p
+    return None
+
+
+CHROME_BIN = _trouver_navigateur_headless()
 
 
 def _run_widget_in_headless_chrome(tmp_path, widget_spec, mock_grist_js, test_js):
@@ -60,10 +80,12 @@ def _run_widget_in_headless_chrome(tmp_path, widget_spec, mock_grist_js, test_js
             "--no-sandbox",
             "--virtual-time-budget=4000",
             "--dump-dom",
-            f"file://{page_path}",
+            page_path.as_uri(),
         ],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=25,
     )
     assert proc.returncode == 0, f"Chrome headless a échoué : {proc.stderr[-500:]}"
@@ -114,7 +136,7 @@ def test_planning_interactif_filtres_et_ancrage_chrome_headless(tmp_path):
             "Code": ["AM", "BD"],
             "Brigade": ["Site Nord", "Site Sud"],
             "Actif": [True, True],
-            "Est_Gestionnaire": [True, False],
+            "Est_Encadrant": [True, False],
             "Est_Connecte": [True, False],
             "Ordre_Affichage": [1, 2],
         },
@@ -192,7 +214,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
             "Code": ["AM", "BD"],
             "Brigade": ["Site Nord", "Site Sud"],
             "Actif": [True, True],
-            "Est_Gestionnaire": [True, False],
+            "Est_Encadrant": [True, False],
             "Est_Connecte": [True, False],
             "Ordre_Affichage": [1, 2],
             "Quotite_Travail": ["100 %", "80 %"],
@@ -200,7 +222,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
             "TP_Jours_Actif": ["", '["Mercredi_M"]'],
         },
         "Synthese": {"id": [1, 2], "Agent": ["Alice MARTIN", "Bob DUPONT"], "Code_Agent": ["AM", "BD"]},
-        "Acces_Gestionnaires": {"id": [1], "Titre": ["Espace Gestionnaires"]},
+        "Acces_Gestionnaires": {"id": [1], "Titre": ["Espace Encadrants"]},
         "Demandes_Periodes": {"id": []},
         "Types_Evenements": {"id": [1], "Nom": ["Formation"], "Couleur": ["Gris"], "Compte_Absent": [False]},
         "Parametres": {"id": [1], "Cle": ["validation_conges_active"], "Valeur": [0]},
@@ -209,7 +231,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
     window.__TABLES = {json.dumps(tables)};
     window.grist = {{
       ready: function() {{}},
-      onRecords: function(cb) {{ setTimeout(function() {{ cb([{{id: 1, Titre: "Espace Gestionnaires"}}]); }}, 20); }},
+      onRecords: function(cb) {{ setTimeout(function() {{ cb([{{id: 1, Titre: "Espace Encadrants"}}]); }}, 20); }},
       onRecord: function() {{}},
       docApi: {{
         fetchTable: function(name) {{ return Promise.resolve(window.__TABLES[name] || {{id: []}}); }},
@@ -255,7 +277,7 @@ def test_gestion_agents_et_formulaire_chrome_headless(tmp_path):
       mc.dispatchEvent(new Event("change"));
       const recVisibleCa = !recWrap.classList.contains("hidden");
 
-      mc.value = "RT";
+      mc.value = "RTT";
       mc.dispatchEvent(new Event("change"));
       const recVisibleRt = !recWrap.classList.contains("hidden");
 
@@ -388,7 +410,7 @@ def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):
                 "Code": ["AM", "BD"],
                 "Brigade": ["Site Nord", "Site Sud"],
                 "Actif": [True, True],
-                "Est_Gestionnaire": [True, False],
+                "Est_Encadrant": [True, False],
                 "Est_Connecte": [True, False],
                 "Validation_Conges_Active": [True, True],
                 "Rythme_Actif": ["4 jours (1 repos par semaine)", "5 jours (temps plein classique)"],
@@ -406,7 +428,7 @@ def test_presence_exceptionnelle_contextuelle_chrome_headless(tmp_path):
                 "Code": ["AM"],
                 "Brigade": ["Site Nord"],
                 "Actif": [True],
-                "Est_Gestionnaire": [False],
+                "Est_Encadrant": [False],
                 "Est_Connecte": [True],
                 "Validation_Conges_Active": [True],
                 "Rythme_Actif": ["4 jours (1 repos par semaine)"],
@@ -710,7 +732,7 @@ def _mock_grist_planning_today(planning_html, year, month, day):
             "Code": ["AM", "BD"],
             "Brigade": ["Site Nord", "Site Sud"],
             "Actif": [True, True],
-            "Est_Gestionnaire": [True, False],
+            "Est_Encadrant": [True, False],
             "Est_Connecte": [True, False],
             "Validation_Conges_Active": [True, True],
             "Ordre_Affichage": [1, 2],
@@ -1103,7 +1125,7 @@ def _mock_grist_planning_scroll(planning_html, year, month, day, clear_storage=T
             "Code": ["AM", "BD"],
             "Brigade": ["Site Nord", "Site Sud"],
             "Actif": [True, True],
-            "Est_Gestionnaire": [True, False],
+            "Est_Encadrant": [True, False],
             "Est_Connecte": [True, False],
             "Validation_Conges_Active": [True, True],
             "Ordre_Affichage": [1, 2],

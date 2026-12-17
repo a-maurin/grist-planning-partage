@@ -457,7 +457,7 @@ if code in we_feries:
     u_email = str(getattr(user, "Email", "") or "").strip().lower()
     u_access = str(getattr(user, "Access", "") or "").strip().lower()
     ag_u = Agents.lookupOne(Email=u_email) if u_email else None
-    est_ges = (u_access in ("owners", "owner")) or bool(ag_u and getattr(ag_u, "Est_Gestionnaire", False))
+    est_ges = (u_access in ("owners", "owner")) or bool(ag_u and getattr(ag_u, "Actif", True) and getattr(ag_u, "Est_Encadrant", False))
     courriel_cible = str($Courriel_agent or "").strip().lower()
     if not courriel_cible and $Agent:
         ag_c = Agents.lookupOne(Nom=$Agent)

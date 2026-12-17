@@ -110,7 +110,7 @@ body {{ margin: 0; padding: 18px; background: #f8fafc; color: #0f172a; font-fami
   <div class="page">
     <div class="hero">
       <div>
-        <h1>🛡️ Espace gestionnaires</h1>
+        <h1>🛡️ Espace Encadrants</h1>
         <p>Tableau de bord de pilotage du planning partagé (accès réservé à l'encadrement).</p>
       </div>
       <span class="badge {mode_cls}">{html.escape(mode_txt)}</span>

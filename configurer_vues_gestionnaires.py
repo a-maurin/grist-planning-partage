@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # -*- coding: utf-8 -*-
 """
-Déploiement idempotent des 11 pages de l'espace gestionnaires dans Grist (zéro ID numérique en dur).
+Déploiement idempotent des 11 pages de l'Espace Encadrants dans Grist (zéro ID numérique en dur).
 
 Toutes les tables, colonnes, vues et sections sont résolues dynamiquement par leur nom.
-Les widgets gestionnaires (Lot 3) se branchent automatiquement sans modification de ce script.
+Les widgets encadrants (Lot 3) se branchent automatiquement sans modification de ce script.
 """
 
 import json
@@ -27,7 +27,13 @@ from configurer_vues_agents import (
     resoudre_tables_et_colonnes,
 )
 
-VUE_ESPACE_GESTIONNAIRES = "🛡️ Espace Gestionnaires"
+VUE_ESPACE_ENCADRANTS = "🛡️ Espace Encadrants"
+VUE_ESPACE_GESTIONNAIRES = VUE_ESPACE_ENCADRANTS
+ANCIENS_NOMS_ESPACE_ENCADRANTS = (
+    "🛡️ Espace Gestionnaires",
+    "🛡 Espace Gestionnaires",
+    "🛡️ Espace gestionnaires",
+)
 VUE_ARBITRAGE = "\u2696\ufe0f Arbitrages"
 ANCIENS_NOMS_ARBITRAGE = ("\u2696\ufe0f Arbitrage des congés", "⚖ Arbitrage des congés")
 VUE_HISTORIQUE = "🗂️ Historique des saisies"
@@ -89,7 +95,7 @@ def _synchroniser_champs_parametres_synthese(api_url, headers, doc_id, sec_id, c
 
 
 def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE):
-    """Déploie de manière idempotente les 11 pages de l'espace gestionnaires."""
+    """Déploie de manière idempotente les 11 pages de l'Espace Encadrants."""
     if not api_url or not headers:
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -101,7 +107,7 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
     )
     formule_accueil_ges = _resoudre_contenu_widget(
         "widgets.formule_synthese_html", "FORMULE_ACCUEIL_GESTIONNAIRES_HTML",
-        lambda: f'return "<div>Tableau de bord gestionnaires — {SERVICE_NOM}</div>"',
+        lambda: f'return "<div>Tableau de bord encadrants — {SERVICE_NOM}</div>"',
     )
 
     maj_colonnes_formules_rest(
@@ -149,14 +155,17 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
 
     resultats = {}
 
-    # Page 7 : Espace Gestionnaires (parent)
-    v_acc = assurer_vue_et_page(api_url, headers, doc_id, VUE_ESPACE_GESTIONNAIRES, page_pos=5.0, indentation=0)
+    # Page 7 : Espace Encadrants (parent)
+    v_acc = assurer_vue_et_page(
+        api_url, headers, doc_id, VUE_ESPACE_ENCADRANTS, page_pos=5.0, indentation=0,
+        anciens_noms=ANCIENS_NOMS_ESPACE_ENCADRANTS,
+    )
     s_acc = assurer_section(
-        api_url, headers, doc_id, v_acc, t_ges, "custom", "🛡️ Tableau de bord gestionnaires",
+        api_url, headers, doc_id, v_acc, t_ges, "custom", "🛡️ Tableau de bord encadrants",
         options=construire_options_renderhtml(cols_ref[("Acces_Gestionnaires", "Accueil_Gestionnaires_HTML")]),
     )
     appliquer_layout_vue(api_url, headers, doc_id, v_acc, {"children": [{"size": 100, "leaf": s_acc}], "collapsed": []})
-    resultats[VUE_ESPACE_GESTIONNAIRES] = {"view_id": v_acc, "section_ids": [s_acc]}
+    resultats[VUE_ESPACE_ENCADRANTS] = {"view_id": v_acc, "section_ids": [s_acc]}
 
     # Pages 8 à 10 et 12 : Widgets pleine page adossés à Acces_Gestionnaires
     for nom_vue, pos, titre_sec, html_code, anciens in (
@@ -246,10 +255,10 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         appliquer_layout_vue(api_url, headers, doc_id, vid, {"children": [{"size": 100, "leaf": sid}], "collapsed": []})
         resultats[nom_vue] = {"view_id": vid, "section_ids": [sid]}
 
-    # Retirer les éventuelles pages de tables brutes et réaligner l'ordre/indentation des 11 pages gestionnaires
+    # Retirer les éventuelles pages de tables brutes et réaligner l'ordre/indentation des 11 pages encadrants
     nettoyer_pages_tables_brutes(api_url, headers, doc_id)
     realigner_pages(api_url, headers, doc_id, [
-        (resultats[VUE_ESPACE_GESTIONNAIRES]["view_id"], 5.0, 0),
+        (resultats[VUE_ESPACE_ENCADRANTS]["view_id"], 5.0, 0),
         (resultats[VUE_ARBITRAGE]["view_id"], 5.1, 1),
         (resultats[VUE_HISTORIQUE]["view_id"], 5.2, 1),
         (resultats[VUE_SAISIE_TIERS]["view_id"], 5.3, 1),
@@ -262,7 +271,7 @@ def configurer_vues_gestionnaires(api_url=None, headers=None, doc_id=DOC_ID, ann
         (resultats[VUE_VACANCES]["view_id"], 6.0, 1),
     ])
 
-    print(f"Vues gestionnaires déployées avec succès ({len(resultats)} pages).")
+    print(f"Vues Espace Encadrants déployées avec succès ({len(resultats)} pages).")
     return resultats
 
 

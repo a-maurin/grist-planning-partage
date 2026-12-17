@@ -58,8 +58,8 @@ def _eval_demande_formules(
         for row in (
             agents_rows
             or [
-                {"id": 1, "Nom": "Alice MARTIN", "Email": "alice.martin@exemple.fr", "Est_Gestionnaire": False, "Actif": True},
-                {"id": 2, "Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Est_Gestionnaire": True, "Actif": True},
+                {"id": 1, "Nom": "Alice MARTIN", "Email": "alice.martin@exemple.fr", "Est_Gestionnaire": False, "Est_Encadrant": False, "Actif": True},
+                {"id": 2, "Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Est_Gestionnaire": True, "Est_Encadrant": True, "Actif": True},
             ]
         )
     ])
@@ -125,7 +125,7 @@ def test_we_feries_gestionnaire_valide_doffice_sans_saisie_previsionnelle(code_w
     )
     assert (tp_fb, st_fb, dec_fb) == ("WE / Férié", "Validée", "bob.dupont@exemple.fr")
 
-    # Owner non marqué Est_Gestionnaire saisissant pour un tiers -> Validée
+    # Owner non marqué Est_Encadrant saisissant pour un tiers -> Validée
     tp_ow, st_ow, dec_ow = _eval_demande_formules(
         activite_libre=code_we,
         validation_active=validation_active,
@@ -135,6 +135,35 @@ def test_we_feries_gestionnaire_valide_doffice_sans_saisie_previsionnelle(code_w
         courriel_agent="alice.martin@exemple.fr",
     )
     assert (tp_ow, st_ow, dec_ow) == ("WE / Férié", "Validée", "owner@exemple.fr")
+
+    # Agent ayant Est_Gestionnaire=True mais Est_Encadrant=False (ou Est_Encadrant=True et Actif=False) -> En attente
+    tp_ne, st_ne, dec_ne = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="legacy@exemple.fr",
+        user_access="editors",
+        agent_nom="Alice MARTIN",
+        courriel_agent="alice.martin@exemple.fr",
+        agents_rows=[
+            {"id": 1, "Nom": "Alice MARTIN", "Email": "alice.martin@exemple.fr", "Est_Gestionnaire": False, "Est_Encadrant": False, "Actif": True},
+            {"id": 2, "Nom": "Legacy", "Email": "legacy@exemple.fr", "Est_Gestionnaire": True, "Est_Encadrant": False, "Actif": True},
+        ],
+    )
+    assert (tp_ne, st_ne, dec_ne) == ("WE / Férié", "En attente", "")
+
+    tp_inact, st_inact, dec_inact = _eval_demande_formules(
+        activite_libre=code_we,
+        validation_active=validation_active,
+        user_email="ex.enc@exemple.fr",
+        user_access="editors",
+        agent_nom="Alice MARTIN",
+        courriel_agent="alice.martin@exemple.fr",
+        agents_rows=[
+            {"id": 1, "Nom": "Alice MARTIN", "Email": "alice.martin@exemple.fr", "Est_Gestionnaire": False, "Est_Encadrant": False, "Actif": True},
+            {"id": 2, "Nom": "Ex Enc", "Email": "ex.enc@exemple.fr", "Est_Gestionnaire": True, "Est_Encadrant": True, "Actif": False},
+        ],
+    )
+    assert (tp_inact, st_inact, dec_inact) == ("WE / Férié", "En attente", "")
 
 
 @pytest.mark.parametrize("code_we", ["ST", "DT", "JFT"])
@@ -174,8 +203,8 @@ def test_we_feries_gestionnaire_pour_lui_meme_et_cas_limites_en_attente(code_we,
             "agent_nom": "Sans Mail",
             "courriel_agent": "",
             "agents_rows": [
-                {"id": 1, "Nom": "Sans Mail", "Email": None, "Est_Gestionnaire": False, "Actif": True},
-                {"id": 2, "Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Est_Gestionnaire": True, "Actif": True},
+                {"id": 1, "Nom": "Sans Mail", "Email": None, "Est_Gestionnaire": False, "Est_Encadrant": False, "Actif": True},
+                {"id": 2, "Nom": "Bob DUPONT", "Email": "bob.dupont@exemple.fr", "Est_Gestionnaire": True, "Est_Encadrant": True, "Actif": True},
             ],
         },
     ]

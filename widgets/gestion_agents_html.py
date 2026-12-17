@@ -390,12 +390,8 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
           </div>
           <div class="ga-field" style="display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding-bottom:6px;">
             <label class="ga-check">
-              <input type="checkbox" id="gaEstGestionnaire">
-              <span>Droits de gestionnaire (arbitrage)</span>
-            </label>
-            <label class="ga-check">
               <input type="checkbox" id="gaEstEncadrant">
-              <span>Encadrant (compté dans le seuil encadrement)</span>
+              <span>Encadrant (droits d'encadrement et seuil d'effectif)</span>
             </label>
           </div>
         </div>
@@ -485,7 +481,6 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
   const gaBrigadeEl = document.getElementById("gaBrigade");
   const gaOrdreEl = document.getElementById("gaOrdre");
   const gaQuotiteEl = document.getElementById("gaQuotite");
-  const gaEstGestionnaireEl = document.getElementById("gaEstGestionnaire");
   const gaEstEncadrantEl = document.getElementById("gaEstEncadrant");
   const gaRythmeEl = document.getElementById("gaRythme");
   const gaJopBoxEl = document.getElementById("gaJopBox");
@@ -555,7 +550,6 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       gaBrigadeEl.value = agent.Brigade || __DEFAULT_SITE__;
       gaOrdreEl.value = String(agent.Ordre_Affichage || 99);
       gaQuotiteEl.value = agent.Quotite_Travail || "100 %";
-      gaEstGestionnaireEl.checked = Boolean(agent.Est_Gestionnaire);
       gaEstEncadrantEl.checked = Boolean(agent.Est_Encadrant);
       gaRythmeEl.value = agent.Rythme_Actif || "5 jours (temps plein classique)";
       gaJourJopEl.value = agent.Jour_JOP_Actif || "";
@@ -594,7 +588,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
   function renderTable() {
     if (accessDenied) {
       gaActiveBadgeEl.textContent = "Accès restreint";
-      gaTbodyEl.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#991b1b;padding:24px;font-weight:700;">Accès réservé aux gestionnaires.</td></tr>';
+      gaTbodyEl.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#991b1b;padding:24px;font-weight:700;">Accès réservé aux encadrants.</td></tr>';
       return;
     }
 
@@ -631,7 +625,6 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       const statutBadges = [
         '<span class="ga-badge ' + (isActif ? "ga-b-ok" : "ga-b-off") + '">' + (isActif ? "Actif" : "Désactivé") + "</span>",
         a.Est_Encadrant ? '<span class="ga-badge ga-b-enc">Encadrant</span>' : "",
-        a.Est_Gestionnaire ? '<span class="ga-badge ga-b-mgr">Gestionnaire</span>' : "",
       ].filter(Boolean).join(" ");
 
       const toggleLabel = isActif ? "Désactiver" : "Réactiver";
@@ -713,8 +706,17 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
     if (act === "ask-toggle") { confirmToggleId = rid; renderTable(); return; }
     if (act === "cancel-toggle") { confirmToggleId = null; renderTable(); return; }
     if (act === "confirm-toggle") {
-      btn.disabled = true;
       const nextActif = ag.Actif === false;
+      if (!nextActif && Boolean(ag.Est_Encadrant)) {
+        const autresEncadrants = allAgents.filter((a) => a.id !== rid && a.Actif !== false && Boolean(a.Est_Encadrant));
+        if (autresEncadrants.length === 0) {
+          confirmToggleId = null;
+          renderTable();
+          showBanner("Impossible de désactiver le dernier encadrant actif.", true);
+          return;
+        }
+      }
+      btn.disabled = true;
       try {
         await grist.docApi.applyUserActions([["UpdateRecord", "Agents", rid, { Actif: nextActif }]]);
         confirmToggleId = null;
@@ -741,7 +743,6 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
     const brigade = gaBrigadeEl.value;
     const ordre = Math.max(1, Number(gaOrdreEl.value) || 99);
     const quotite = gaQuotiteEl.value || "100 %";
-    const estMgr = Boolean(gaEstGestionnaireEl.checked);
     const estEnc = Boolean(gaEstEncadrantEl.checked);
     const rythme = gaRythmeEl.value || "5 jours (temps plein classique)";
     const parts = nom.split(/\s+/).filter(Boolean);
@@ -754,6 +755,13 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
     if (!email.includes("@")) {
       showModalErr("Veuillez saisir une adresse courriel valide.");
       return;
+    }
+    if (editingAgent && editingAgent.Actif !== false && Boolean(editingAgent.Est_Encadrant) && !estEnc) {
+      const autresEncadrants = allAgents.filter((a) => a.id !== editingAgent.id && a.Actif !== false && Boolean(a.Est_Encadrant));
+      if (autresEncadrants.length === 0) {
+        showModalErr("Impossible de retirer le statut Encadrant au dernier encadrant actif.");
+        return;
+      }
     }
     const dupCode = allAgents.find((a) => (!editingAgent || a.id !== editingAgent.id) && String(a.Code || "").toUpperCase() === code);
     if (dupCode) {
@@ -790,7 +798,6 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       Brigade: brigade,
       Ordre_Affichage: ordre,
       Quotite_Travail: quotite,
-      Est_Gestionnaire: estMgr,
       Est_Encadrant: estEnc,
       Rythme_Actif: rythme,
       Jour_JOP_Actif: jourJop,

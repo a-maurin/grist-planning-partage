@@ -143,9 +143,6 @@ html, body {
   background: #e2e8f0;
   color: #334155;
 }
-.pill-dijon { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-.pill-montbard { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-.pill-sd21 { background: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
 .pill-quotite { background: #fce7f3; color: #9d174d; border: 1px solid #fbcfe8; }
 .pill-quotite-full { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 
@@ -474,12 +471,20 @@ async function loadAgentContext(fallbackAgents) {
       const flagged = rows.filter(r => r.Est_Connecte === true);
       if (flagged.length === 1) {
         connectedAgent = flagged[0].Nom;
-        isManager = flagged[0].Est_Gestionnaire === true || rows.length > 1;
+        isManager = flagged[0].Est_Encadrant === true || rows.length > 1;
       } else if (rows.length === 1) {
         connectedAgent = rows[0].Nom;
-        isManager = rows[0].Est_Gestionnaire === true;
+        isManager = rows[0].Est_Encadrant === true;
       } else {
         isManager = true;
+      }
+      if (!isManager && rows.length === 1) {
+        try {
+          const acc = await grist.docApi.fetchTable("Acces_Gestionnaires");
+          if (acc && Array.isArray(acc.id) && acc.id.length > 0) {
+            isManager = true;
+          }
+        } catch (e) {}
       }
     }
   } catch (e) {}
@@ -1004,9 +1009,9 @@ async function loadAgentContext(fallbackAgents) {
         if (s && s.Code_Agent) state.syntheseByCode.set(s.Code_Agent, s);
       }
 
-      // Pour un agent non-gestionnaire, Synthese est filtrée par ACL sur sa seule ligne
+      // Pour un agent non-encadrant, Synthese est filtrée par ACL sur sa seule ligne
       const visibleSynNames = synRows.map(s => s.Agent).filter(Boolean);
-      const isManager = agentCtx.isManager && (visibleSynNames.length > 1 || (agentCtx.agentRows || []).some(a => a.Est_Connecte === true && a.Est_Gestionnaire === true));
+      const isManager = agentCtx.isManager && (visibleSynNames.length > 1 || (agentCtx.agentRows || []).some(a => a.Est_Connecte === true && a.Est_Encadrant === true));
       state.isManager = isManager;
 
       let targetAgent = agentCtx.connectedAgent || "";

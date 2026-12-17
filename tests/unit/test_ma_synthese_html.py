@@ -70,7 +70,7 @@ window.grist = {
           Brigade: [""],
           Actif: [true],
           Est_Connecte: [true],
-          Est_Gestionnaire: [false],
+          Est_Encadrant: [false],
           Quotite_Travail: ["80 %"],
           Rythme_Actif: ["4,5 jours (1 repos toutes les deux semaines)"],
           Jour_JOP_Actif: ["Vendredi"],
@@ -196,7 +196,7 @@ window.grist = {
       if (name === "Agents") {
         return Promise.resolve({
           id: [1], Nom: ["Alice DUPONT"], Code: ["ADU"], Brigade: ["Site Nord"],
-          Actif: [true], Est_Connecte: [true], Est_Gestionnaire: [false],
+          Actif: [true], Est_Connecte: [true], Est_Encadrant: [false],
           Quotite_Travail: ["100 %"], Rythme_Actif: ["5 jours"]
         });
       }
