@@ -53,10 +53,47 @@ def escape_text(s):
         return ""
     return str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
-agents = [(a.Code, a.Nom, str(getattr(a, "Brigade", "") or "").strip(), int(getattr(a, "Ordre_Affichage", 0) or 0)) for a in Agents.lookupRecords(Actif=True) if getattr(a, "Code", "") != "TOUS" and a.Nom != "Tous les agents"]
+raw_agents = [a for a in Agents.lookupRecords(Actif=True) if getattr(a, "Code", "") != "TOUS" and a.Nom != "Tous les agents"]
+agents = [(a.Code, a.Nom, str(getattr(a, "Brigade", "") or "").strip(), int(getattr(a, "Ordre_Affichage", 0) or 0)) for a in raw_agents]
+enc_codes = {a.Code for a in raw_agents if bool(getattr(a, "Est_Encadrant", False))}
+hors_enc_codes = {a.Code for a in raw_agents if not bool(getattr(a, "Est_Encadrant", False))}
 ORDER_MAP = {}
 agents.sort(key=lambda x: (x[3] if x[3] > 0 else 100, x[2], x[1].split()[-1]))
 agents = [(c, n, b) for c, n, b, _ in agents]
+
+def _norm_eff(s):
+    u = " ".join(str(s or "").strip().upper().split())
+    for a, b in (("É", "E"), ("È", "E"), ("Ê", "E"), ("Ë", "E"), ("À", "A"), ("Â", "A"), ("Î", "I"), ("Ï", "I"), ("Ô", "O"), ("Ù", "U"), ("Û", "U"), ("Ç", "C")):
+        u = u.replace(a, b)
+    return u
+
+_eff_aliases = {
+    "FORMATION": "FORM",
+    "FORM": "FORMATION",
+    "REUNION DE SERVICE": "RS",
+    "RS": "REUNION DE SERVICE",
+}
+_eff_base_abs = set()
+try:
+    for c in Referentiel_Codes.lookupRecords(Compte_Absent=True):
+        if getattr(c, "Code", None):
+            _eff_base_abs.add(_norm_eff(c.Code))
+except Exception:
+    pass
+_eff_types_abs_ids = set()
+try:
+    for t in Types_Evenements.all:
+        if bool(getattr(t, "Compte_Absent", False)):
+            tid = getattr(t, "id", None)
+            if tid is not None:
+                _eff_types_abs_ids.add(tid)
+            nom_n = _norm_eff(getattr(t, "Nom", ""))
+            if nom_n:
+                _eff_base_abs.add(nom_n)
+                if nom_n in _eff_aliases:
+                    _eff_base_abs.add(_eff_aliases[nom_n])
+except Exception:
+    pass
 
 sites_uniques = sorted({b for _, _, b in agents if b})
 if len(sites_uniques) >= 2:
@@ -440,10 +477,50 @@ for idx, r in enumerate(rows):
     date_label = f"{js[:3]}. {dt.day:02d}/{dt.month:02d}{today_badge}"
     html.append(f'<td class="{" ".join(col_date_classes)}"{date_title_attr}>{date_label}</td>')
 
+    day_abs_set = set(_eff_base_abs)
+    for ev in all_events:
+        d_deb = getattr(ev, "Date_Debut", None)
+        if not d_deb:
+            continue
+        d_fin = getattr(ev, "Date_Fin", None) or d_deb
+        if not (d_deb <= dt <= d_fin):
+            continue
+        te = getattr(ev, "Type_Evenement", None)
+        te_id = getattr(te, "id", te if isinstance(te, (int, str)) else None)
+        if bool(getattr(te, "Compte_Absent", False)) or (te_id is not None and te_id in _eff_types_abs_ids):
+            nom_te = getattr(te, "Nom", "") if hasattr(te, "Nom") else ""
+            for raw_lbl in (getattr(ev, "Intitule", ""), nom_te):
+                lbl_n = _norm_eff(raw_lbl)
+                if lbl_n:
+                    day_abs_set.add(lbl_n)
+                    if lbl_n in _eff_aliases:
+                        day_abs_set.add(_eff_aliases[lbl_n])
+    day_abs_half = day_abs_set | {f"1/2 {c}" for c in day_abs_set}
+    def _is_eff_abs(v):
+        if not v:
+            return False
+        u = _norm_eff(v)
+        if not u or u in ("CASE VIDE", "CASE VIDE (PRESENCE NORMALE)"):
+            return False
+        if u in day_abs_half:
+            return True
+        if "1/2" in u:
+            return " ".join(u.replace("1/2", "").split()) in day_abs_set
+        return False
+
+    enc_m = sum(1 for c in enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[0]))
+    enc_am = sum(1 for c in enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[1]))
+    ag_m = sum(1 for c in hors_enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[0]))
+    ag_am = sum(1 for c in hors_enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[1]))
+    enc_txt = f"{enc_m}" if enc_m == enc_am else f"{min(enc_m, enc_am)} (M:{enc_m} / AM:{enc_am})"
+    ag_txt = f"{ag_m}" if ag_m == ag_am else f"{min(ag_m, ag_am)} (M:{ag_m} / AM:{ag_am})"
+    eff_detail = f"Encadrants : {enc_txt} · Agents : {ag_txt}"
+
     if alt:
-        eff_html = f'<span class="badge-alert" title="{escape_text(alt)}">⚠️ {eff}</span>'
+        eff_title = f"{alt} — {eff_detail}"
+        eff_html = f'<span class="badge-alert" title="{escape_text(eff_title)}">⚠️ {eff}</span>'
     else:
-        eff_html = f'<span class="badge-ok">{eff}</span>'
+        eff_html = f'<span class="badge-ok" title="{escape_text(eff_detail)}">{eff}</span>'
     html.append(f'<td class="col-eff">{eff_html}</td>')
 
     b_list = [b_html for d_deb, d_fin, b_html in ev_spans if d_deb <= dt <= d_fin]
@@ -693,6 +770,7 @@ for r in pl_rows:
     ea = json.loads(r.Etat_Agents) if r.Etat_Agents else {}
     op = str(r.Operations or "").strip()
     est_ferie = bool(getattr(r, "Est_Ferie", False))
+    alerte_eff = str(getattr(r, "Alerte_effectifs", "") or "").strip()
 
     day_act_abs = set(act_abs_base)
     for d_deb, d_fin, lbls in ev_abs_list:
@@ -776,6 +854,7 @@ for r in pl_rows:
         "is_we": dt.weekday() >= 5,
         "is_ferie": est_ferie,
         "op": op,
+        "alerte_eff": alerte_eff,
         "presents": presents,
         "teletravail": teletravail,
         "absents_activite": absents_activite,
@@ -917,6 +996,15 @@ body {{
   font-size: 12px;
   font-weight: 600;
   border: 1px solid #fecaca;
+}}
+.badge-alerte-eff {{
+  background: #fee2e2;
+  color: #991b1b;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #fca5a5;
 }}
 .kpi-row {{
   display: flex;
@@ -1134,6 +1222,12 @@ function renderDay(isoStr) {{
       bw.className = "badge-we";
       bw.textContent = "🏖️ Week-end";
       extraEl.appendChild(bw);
+    }}
+    if (d.alerte_eff) {{
+      var ba = document.createElement("span");
+      ba.className = "badge-alerte-eff";
+      ba.textContent = d.alerte_eff;
+      extraEl.appendChild(ba);
     }}
   }}
 

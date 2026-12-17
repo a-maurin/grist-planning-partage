@@ -92,14 +92,17 @@ def test_gestion_agents_et_arbitrage_multisites_et_placeholder():
     assert 'placeholder="agent@exemple.org"' in w_ga["_html"]
     assert 'data-imp="Antenne A"' in w_ga["_html"]
     assert 'data-imp="Antenne B"' in w_ga["_html"]
+    assert 'id="gaEstEncadrant"' in w_ga["_html"]
+    assert "ga-b-enc" in w_ga["_js"]
 
     w_ga_mono = generer_widget_gestion_agents(sites_noms=[])
     assert 'style="display:none;"' in w_ga_mono["_html"]
 
-    w_arb = generer_widget_arbitrage_conges(sites_service=[{"nom": "Site Est", "seuil": 2}, {"nom": "Site Ouest", "seuil": 1}])
+    w_arb = generer_widget_arbitrage_conges(sites_service=["Site Est", "Site Ouest"])
     assert 'data-brigade="Site Est"' in w_arb["_html"]
     assert 'data-brigade="Site Ouest"' in w_arb["_html"]
-    assert "seuil_effectif_site_" in w_arb["_js"]
+    assert "seuil_encadrants_min" in w_arb["_js"]
+    assert "seuil_agents_hors_encadrants_min" in w_arb["_js"]
 
 
 def test_aide_legende_contient_pied_de_page_licence():

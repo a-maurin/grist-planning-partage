@@ -149,6 +149,7 @@ html, body {
 .ga-b-ok { background: #dcfce7; color: #166534; }
 .ga-b-off { background: #e2e8f0; color: #475569; }
 .ga-b-mgr { background: #fef3c7; color: #92400e; }
+.ga-b-enc { background: #ede9fe; color: #5b21b6; }
 .ga-b-imp { background: #eff6ff; color: #1d4ed8; }
 .ga-btn {
   border: 1px solid #cbd5e1;
@@ -387,10 +388,14 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
 {quotites_opts}
             </select>
           </div>
-          <div class="ga-field" style="display:flex;align-items:flex-end;padding-bottom:6px;">
+          <div class="ga-field" style="display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding-bottom:6px;">
             <label class="ga-check">
               <input type="checkbox" id="gaEstGestionnaire">
               <span>Droits de gestionnaire (arbitrage)</span>
+            </label>
+            <label class="ga-check">
+              <input type="checkbox" id="gaEstEncadrant">
+              <span>Encadrant (compté dans le seuil encadrement)</span>
             </label>
           </div>
         </div>
@@ -481,6 +486,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
   const gaOrdreEl = document.getElementById("gaOrdre");
   const gaQuotiteEl = document.getElementById("gaQuotite");
   const gaEstGestionnaireEl = document.getElementById("gaEstGestionnaire");
+  const gaEstEncadrantEl = document.getElementById("gaEstEncadrant");
   const gaRythmeEl = document.getElementById("gaRythme");
   const gaJopBoxEl = document.getElementById("gaJopBox");
   const gaJourWrapEl = document.getElementById("gaJourWrap");
@@ -550,6 +556,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       gaOrdreEl.value = String(agent.Ordre_Affichage || 99);
       gaQuotiteEl.value = agent.Quotite_Travail || "100 %";
       gaEstGestionnaireEl.checked = Boolean(agent.Est_Gestionnaire);
+      gaEstEncadrantEl.checked = Boolean(agent.Est_Encadrant);
       gaRythmeEl.value = agent.Rythme_Actif || "5 jours (temps plein classique)";
       gaJourJopEl.value = agent.Jour_JOP_Actif || "";
       gaDemiJopEl.value = agent.Demi_Jour_JOP_Actif || "";
@@ -570,6 +577,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       const maxOrd = allAgents.reduce((m, a) => Math.max(m, Number(a.Ordre_Affichage || 0) || 0), 0);
       gaOrdreEl.value = String(maxOrd + 1);
       gaQuotiteEl.value = "100 %";
+      gaEstEncadrantEl.checked = false;
       gaRythmeEl.value = "5 jours (temps plein classique)";
       tpCbs.forEach((cb) => { cb.checked = false; });
     }
@@ -622,6 +630,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       const tpTxt = a.Quotite_Travail !== "100 %" ? formatTpList(a.TP_Jours_Actif) : "";
       const statutBadges = [
         '<span class="ga-badge ' + (isActif ? "ga-b-ok" : "ga-b-off") + '">' + (isActif ? "Actif" : "Désactivé") + "</span>",
+        a.Est_Encadrant ? '<span class="ga-badge ga-b-enc">Encadrant</span>' : "",
         a.Est_Gestionnaire ? '<span class="ga-badge ga-b-mgr">Gestionnaire</span>' : "",
       ].filter(Boolean).join(" ");
 
@@ -733,6 +742,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
     const ordre = Math.max(1, Number(gaOrdreEl.value) || 99);
     const quotite = gaQuotiteEl.value || "100 %";
     const estMgr = Boolean(gaEstGestionnaireEl.checked);
+    const estEnc = Boolean(gaEstEncadrantEl.checked);
     const rythme = gaRythmeEl.value || "5 jours (temps plein classique)";
     const parts = nom.split(/\s+/).filter(Boolean);
     const initiales = gaInitialesEl.value.trim() || (parts.length >= 2 ? (parts[0][0] + "." + parts[1].slice(0, 2)).toUpperCase() : code);
@@ -781,6 +791,7 @@ def generer_widget_gestion_agents(sites_noms=None, email_placeholder=None, annee
       Ordre_Affichage: ordre,
       Quotite_Travail: quotite,
       Est_Gestionnaire: estMgr,
+      Est_Encadrant: estEnc,
       Rythme_Actif: rythme,
       Jour_JOP_Actif: jourJop,
       Demi_Jour_JOP_Actif: demiJop,

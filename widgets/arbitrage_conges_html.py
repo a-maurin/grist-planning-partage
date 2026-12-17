@@ -6,7 +6,13 @@
 import html as _html
 import json
 
-from config import PLANNING_ANNEE, SEUIL_EFFECTIF_GLOBAL, SEUIL_PERMANENCE_WE, SITES_SERVICE, cle_seuil_site
+from config import (
+    PLANNING_ANNEE,
+    SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
+    SEUIL_ENCADRANTS_MIN,
+    SEUIL_PERMANENCE_WE,
+    SITES_SERVICE,
+)
 from widgets.formulaire_html import (
     COMMON_JS_HELPERS,
     CONGES_NECESSITANT_VALIDATION,
@@ -18,9 +24,9 @@ from widgets.formulaire_html import (
 ORDER_MAP = {}
 
 DEFAULT_SEUILS = {
-    "global": SEUIL_EFFECTIF_GLOBAL,
+    "encadrants": SEUIL_ENCADRANTS_MIN,
+    "agents": SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
     "we": SEUIL_PERMANENCE_WE,
-    "sites": {s["nom"]: int(s.get("seuil", 1)) for s in SITES_SERVICE},
 }
 
 SANS_WE_CODES = ["ASEN", "ASIE", "ST", "DT", "JFT"]
@@ -1040,7 +1046,11 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     agents = list(agents_choices or DEFAULT_AGENTS_CHOICES)
     sites = list(SITES_SERVICE if sites_service is None else sites_service)
     annee_cible = int(annee or PLANNING_ANNEE)
-    site_names = [s["nom"] if isinstance(s, dict) else str(s) for s in sites]
+    site_names = [
+        s["nom"].strip() if isinstance(s, dict) else str(s or "").strip()
+        for s in sites
+        if (s.get("nom") if isinstance(s, dict) else s)
+    ]
     if len(site_names) >= 2:
         brigade_filter_html = (
             '        <div class="btn-group" id="brigadeFilterGroup" role="group" aria-label="Filtre par implantation">\n'
@@ -1452,15 +1462,11 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
     }
 
     const seuils = {
-      global: Number(CFG.defaultSeuils.global || 4),
-      we: Number(CFG.defaultSeuils.we || 2),
-      sites: Object.assign({}, CFG.defaultSeuils.sites || {}),
+      encadrants: CFG.defaultSeuils.encadrants !== undefined ? Number(CFG.defaultSeuils.encadrants) : 1,
+      agents: CFG.defaultSeuils.agents !== undefined ? Number(CFG.defaultSeuils.agents) : 4,
+      we: CFG.defaultSeuils.we !== undefined ? Number(CFG.defaultSeuils.we) : 2,
     };
-    function slugSite(s) {
-      return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase() || "site";
-    }
     const activeSites = Array.from(new Set(activeAgents.map(a => String(a.Brigade || "").trim()).filter(Boolean))).sort();
-    const siteSlugMap = new Map(activeSites.map(s => ["seuil_effectif_site_" + slugSite(s), s]));
     function siteBadgeClass(site) {
       const idx = activeSites.indexOf(site);
       return idx >= 0 ? ("brig-site-" + (idx % 4)) : "brig-site-def";
@@ -1471,9 +1477,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       const cle = String(p.Cle || "").trim();
       const val = Number(p.Valeur);
       if (isNaN(val)) continue;
-      if (cle === "seuil_effectif_global") seuils.global = val;
+      if (cle === "seuil_encadrants_min") seuils.encadrants = val;
+      else if (cle === "seuil_agents_hors_encadrants_min") seuils.agents = val;
       else if (cle === "seuil_permanence_we") seuils.we = val;
-      else if (siteSlugMap.has(cle)) seuils.sites[siteSlugMap.get(cle)] = val;
       else if (cle === "validation_conges_active") {
         validationParamId = p.id;
         validationActive = val !== 0;
@@ -1856,32 +1862,48 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
 
       function countStats(slotsMap) {
         let g = 0;
+        let encMatin = 0;
+        let encAprem = 0;
+        let agMatin = 0;
+        let agAprem = 0;
         const bySite = {};
         for (const s of activeSites) bySite[s] = 0;
         for (const ag of activeAgents) {
           const sl = slotsMap.get(ag.Code) || ["", ""];
-          const pres = 1 - (isAbsentCode(sl[0], absentSet, dayAbsEvLabels) ? 0.5 : 0) - (isAbsentCode(sl[1], absentSet, dayAbsEvLabels) ? 0.5 : 0);
+          const absM = isAbsentCode(sl[0], absentSet, dayAbsEvLabels);
+          const absA = isAbsentCode(sl[1], absentSet, dayAbsEvLabels);
+          const pres = 1 - (absM ? 0.5 : 0) - (absA ? 0.5 : 0);
           g += pres;
           const b = String(ag.Brigade || "").trim();
           if (b && Object.prototype.hasOwnProperty.call(bySite, b)) bySite[b] += pres;
+          if (Boolean(ag.Est_Encadrant)) {
+            if (!absM) encMatin += 1;
+            if (!absA) encAprem += 1;
+          } else {
+            if (!absM) agMatin += 1;
+            if (!absA) agAprem += 1;
+          }
         }
-        return { global: g, sites: bySite };
+        return {
+          global: g,
+          sites: bySite,
+          encMatin,
+          encAprem,
+          encMin: Math.min(encMatin, encAprem),
+          agMatin,
+          agAprem,
+          agMin: Math.min(agMatin, agAprem),
+        };
       }
 
       const act = countStats(actSlotsByCode);
       const proj = countStats(projSlotsByCode);
       const weProj = countStats(weProjSlotsByCode);
 
-      const alertGlobal = isWorkday ? proj.global < seuils.global : proj.global < seuils.we;
-      const alertSites = {};
-      let anySiteAlert = false;
-      for (const s of activeSites) {
-        const seuilS = Object.prototype.hasOwnProperty.call(seuils.sites, s) ? seuils.sites[s] : null;
-        const isBad = Boolean(isWorkday && seuilS !== null && proj.sites[s] < seuilS);
-        alertSites[s] = isBad;
-        if (isBad) anySiteAlert = true;
-      }
-      const isUnderThreshold = alertGlobal || anySiteAlert;
+      const alertEncadrants = isWorkday && proj.encMin < seuils.encadrants;
+      const alertAgents = isWorkday && proj.agMin < seuils.agents;
+      const alertWe = !isWorkday && proj.global < seuils.we;
+      const isUnderThreshold = alertEncadrants || alertAgents || alertWe;
       const hasPendingOrAnnul = dayPending.length > 0 || dayAnnul.length > 0;
       const hasArbitrageAlert = isWorkday ? isUnderThreshold : (hasPendingOrAnnul && isUnderThreshold);
 
@@ -1911,8 +1933,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         act,
         proj,
         weProj,
-        alertGlobal,
-        alertSites,
+        alertEncadrants,
+        alertAgents,
+        alertWe,
         isUnderThreshold,
         hasPendingOrAnnul,
         hasArbitrageAlert,
@@ -1947,15 +1970,9 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
         const dm = computeDayMetrics(dayIso);
         if (dm.hasArbitrageAlert) {
           const reasons = [];
-          if (dm.alertGlobal) {
-            const seuilRef = dm.isWorkday ? seuils.global : seuils.we;
-            reasons.push("service " + fmtHalfNum(dm.proj.global) + "/" + fmtHalfNum(seuilRef));
-          }
-          for (const s of activeSites) {
-            if (dm.alertSites[s]) {
-              reasons.push(s + " " + fmtHalfNum(dm.proj.sites[s]) + "/" + fmtHalfNum(seuils.sites[s]));
-            }
-          }
+          if (dm.alertEncadrants) reasons.push("Encadrants " + dm.proj.encMin + "/" + seuils.encadrants);
+          if (dm.alertAgents) reasons.push("Agents " + dm.proj.agMin + "/" + seuils.agents);
+          if (dm.alertWe) reasons.push("WE/JF " + fmtHalfNum(dm.proj.global) + "/" + fmtHalfNum(seuils.we));
           r.thresholdAlertDays.push({ dayIso, reasons });
         }
       }
@@ -2519,25 +2536,24 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       } else {
         if (dm.hasArbitrageAlert) effCls.push("eff-cell-alert");
         else if (!dm.isWorkday && !dm.hasPendingOrAnnul) effCls.push("eff-cell-we");
-        else if (dm.isWorkday && dm.proj.global !== dm.act.global && dm.proj.global === model.seuils.global) effCls.push("eff-cell-warn");
+        else if (dm.isWorkday && dm.proj.global !== dm.act.global && (dm.proj.encMin === model.seuils.encadrants || dm.proj.agMin === model.seuils.agents)) effCls.push("eff-cell-warn");
 
         const actTxt = fmtHalfNum(dm.act.global);
         const projTxt = fmtHalfNum(dm.proj.global);
         mainEff = dm.proj.global !== dm.act.global ? (actTxt + " → " + projTxt) : actTxt;
 
         if (dm.isWorkday) {
-          const sitesListEff = model.activeSites || [];
-          const parts = sitesListEff.map(s => {
-            const sCls = dm.alertSites && dm.alertSites[s] ? "eff-sub-bad" : "";
-            const init = escapeHtml(siteAbbr(s, sitesListEff));
-            return '<span class="' + sCls + '">' + init + ":" + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0) + "</span>";
-          });
-          subEff = parts.length >= 2 ? ('<div class="eff-sub">' + parts.join(" ") + "</div>") : "";
+          const encCls = dm.alertEncadrants ? "eff-sub-bad" : "";
+          const agCls = dm.alertAgents ? "eff-sub-bad" : "";
+          subEff = '<div class="eff-sub"><span class="' + encCls + '">Enc:' + dm.proj.encMin + '</span> <span class="' + agCls + '">Ag:' + dm.proj.agMin + "</span></div>";
         } else {
           subEff = '<div class="eff-sub">' + (dm.isFerie ? "JF" : "WE") + "</div>";
         }
       }
-      rowEff += '<th class="' + effCls.join(" ") + '"><div class="eff-main">' + mainEff + "</div>" + subEff + "</th>";
+      const effTitle = (!isWeView && dm.isWorkday && (dm.proj.encMatin !== dm.proj.encAprem || dm.proj.agMatin !== dm.proj.agAprem))
+        ? ' title="' + escapeHtml("Enc M:" + dm.proj.encMatin + "/AM:" + dm.proj.encAprem + " · Ag M:" + dm.proj.agMatin + "/AM:" + dm.proj.agAprem) + '"'
+        : "";
+      rowEff += '<th class="' + effCls.join(" ") + '"' + effTitle + '><div class="eff-main">' + mainEff + "</div>" + subEff + "</th>";
     }
     rowDays += "</tr>";
     rowEff += "</tr>";
@@ -2847,7 +2863,7 @@ def generer_widget_arbitrage_conges(agents_choices=None, sites_service=None, ann
       panelSubEl.textContent = isWeView
         ? (dm.weValidCount + " / " + fmtHalfNum(dm.weTarget) + " validé(s)" + weSiteDetailSub + " · " + list.length + " position(s)")
         : ("Effectif actuel " + fmtHalfNum(dm.act.global) + " · projeté " + fmtHalfNum(dm.proj.global)
-          + (dm.isWorkday && sitesListSub.length >= 2 ? " (" + sitesListSub.map(s => s + " " + fmtHalfNum((dm.proj.sites && dm.proj.sites[s]) || 0)).join(", ") + ")" : ""));
+          + (dm.isWorkday ? " (Encadrants " + dm.proj.encMin + ", Agents " + dm.proj.agMin + ")" : ""));
     }
 
     if (list.length === 0 && !state.selectedDayIso) {

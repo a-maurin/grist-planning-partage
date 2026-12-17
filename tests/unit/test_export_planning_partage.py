@@ -283,3 +283,60 @@ def test_format_planning_cell_display_tt_flot_et_repos_we(tmp_path):
     assert "TT_FLOT" in syn_labels
     assert "1/2 TT_FLOT" in syn_labels
     assert "Repos" in syn_labels
+
+
+def test_effectifs_demi_journee_seuil_zero_et_coloration_excel(tmp_path):
+    """Vérifie le min(matin, après-midi), seuil_encadrants_min=0 et la coloration d'alerte Excel."""
+    agents = ["Bob DUPONT", "Claire BERNARD", "David LEROY"]
+    encadrants = {"Bob DUPONT"}
+    df = [
+        {
+            "Date": datetime.datetime(2026, 5, 4),  # Lundi : matin 2 agents, après-midi 1 agent -> alerte (agents=2)
+            "Operations": "",
+            "Bob DUPONT_Matin": "",
+            "Bob DUPONT_AprèsMidi": "",
+            "Claire BERNARD_Matin": "",
+            "Claire BERNARD_AprèsMidi": "1/2 CA",
+            "David LEROY_Matin": "",
+            "David LEROY_AprèsMidi": "",
+        },
+        {
+            "Date": datetime.datetime(2026, 5, 5),  # Mardi : Bob absent -> enc=0, ag=2 ; OK si seuil encadrants=0
+            "Operations": "",
+            "Bob DUPONT_Matin": "CA",
+            "Bob DUPONT_AprèsMidi": "CA",
+            "Claire BERNARD_Matin": "",
+            "Claire BERNARD_AprèsMidi": "",
+            "David LEROY_Matin": "",
+            "David LEROY_AprèsMidi": "",
+        },
+    ]
+
+    pres_lun, enc_lun, ag_lun = epp._compute_day_presence_stats(df[0], agents, {}, None, encadrants)
+    assert pres_lun == 2.5
+    assert enc_lun == 1
+    assert ag_lun == 1
+    assert epp._is_workday_effectif_alert(df[0], agents, enc_lun, ag_lun, seuils={"encadrants": 1, "agents": 2}) is True
+
+    pres_mar, enc_mar, ag_mar = epp._compute_day_presence_stats(df[1], agents, {}, None, encadrants)
+    assert pres_mar == 2.0
+    assert enc_mar == 0
+    assert ag_mar == 2
+    assert epp._is_workday_effectif_alert(df[1], agents, enc_mar, ag_mar, seuils={"encadrants": 0, "agents": 2}) is False
+    assert epp._is_workday_effectif_alert(df[1], agents, enc_mar, ag_mar, seuils={"encadrants": 1, "agents": 2}) is True
+
+    out = tmp_path / "export_seuils_demi_journee.xlsx"
+    epp.create_planning_partage_final(
+        df,
+        agents,
+        str(out),
+        vacances_list=[],
+        pending_demands={},
+        encadrants=encadrants,
+        seuils={"encadrants": 0, "agents": 2},
+    )
+    wb = openpyxl.load_workbook(out)
+    ws_lin = wb["Planning_partage"]
+    # Lundi (ligne 3) en alerte (F8CECC), mardi (ligne 4) sans alerte (FAFAFA)
+    assert ws_lin["C3"].fill.start_color.rgb.endswith("F8CECC")
+    assert ws_lin["C4"].fill.start_color.rgb.endswith("FAFAFA")

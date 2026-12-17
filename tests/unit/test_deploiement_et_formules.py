@@ -121,10 +121,9 @@ def _base_tables_eval(agents, demandes=None, evenements=None, types_ev=None, par
         "Types_Evenements": _FakeTable(types_ev),
         "Referentiel_Codes": _FakeTable(ref_codes),
         "Parametres": _FakeTable(parametres or [
-            SimpleNamespace(Cle="seuil_effectif_global", Valeur=4),
+            SimpleNamespace(Cle="seuil_encadrants_min", Valeur=1),
+            SimpleNamespace(Cle="seuil_agents_hors_encadrants_min", Valeur=2),
             SimpleNamespace(Cle="seuil_permanence_we", Valeur=2),
-            SimpleNamespace(Cle="seuil_effectif_site_site_nord", Valeur=2),
-            SimpleNamespace(Cle="seuil_effectif_site_site_sud", Valeur=2),
         ]),
     }
 
@@ -196,19 +195,19 @@ def test_compte_absent_individuel_demi_journee_et_collectif():
     jour = datetime.date(2027, 4, 7)
     agents = [
         SimpleNamespace(
-            Code="A1", Nom="Alice MARTIN", Actif=True, Brigade="Site Nord",
+            Code="A1", Nom="Alice MARTIN", Actif=True, Brigade="Site Nord", Est_Encadrant=True,
             Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
             Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
             Quotite_Travail="100 %", TP_Jours_Actif="",
         ),
         SimpleNamespace(
-            Code="A2", Nom="Bob DUPONT", Actif=True, Brigade="Site Nord",
+            Code="A2", Nom="Bob DUPONT", Actif=True, Brigade="Site Nord", Est_Encadrant=False,
             Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
             Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
             Quotite_Travail="100 %", TP_Jours_Actif="",
         ),
         SimpleNamespace(
-            Code="A3", Nom="Claire BERNARD", Actif=True, Brigade="Site Sud",
+            Code="A3", Nom="Claire BERNARD", Actif=True, Brigade="Site Sud", Est_Encadrant=False,
             Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
             Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
             Quotite_Travail="100 %", TP_Jours_Actif="",
@@ -248,18 +247,125 @@ def test_compte_absent_individuel_demi_journee_et_collectif():
     env_on = _base_tables_eval(agents, demandes=demandes, evenements=[ev_collectif_on], types_ev=[te_form_on, te_reu_on])
     etat_on = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": jour, "Est_Ferie": False, "Jour": "Mercredi"}, env_on)
     eff_glob = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS, {"Date": jour, "Etat_Agents": etat_on}, env_on)
+    eff_enc = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS_ENCADRANTS, {"Date": jour, "Etat_Agents": etat_on}, env_on)
+    eff_ag = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS, {"Date": jour, "Etat_Agents": etat_on}, env_on)
     eff_sites = json.loads(_eval_grist_formula(cc.FORMULE_EFFECTIFS_PAR_SITE, {"Date": jour, "Etat_Agents": etat_on}, env_on))
     alerte = _eval_grist_formula(
         cc.FORMULE_ALERTE_EFFECTIFS,
-        {"Date": jour, "Est_Ferie": False, "Effectifs_Presents": eff_glob, "Effectifs_Par_Site": json.dumps(eff_sites)},
+        {
+            "Date": jour,
+            "Est_Ferie": False,
+            "Effectifs_Presents": eff_glob,
+            "Effectifs_Presents_Encadrants": eff_enc,
+            "Effectifs_Presents_Hors_Encadrants": eff_ag,
+        },
         env_on,
     )
 
     assert eff_glob == 1.0
+    assert eff_enc == 0
+    assert eff_ag == 1
     assert eff_sites == {"Site Nord": 0.5, "Site Sud": 0.5}
-    assert "Effectif faible" in alerte
-    assert "Site Nord" in alerte
-    assert "Site Sud" in alerte
+    assert "Encadrants < 1" in alerte
+    assert "Agents < 2" in alerte
+
+
+def test_alerte_demi_journee_et_seuil_encadrant_zero():
+    """Vérifie le déclenchement sur une seule demi-journée et le support de seuil_encadrants_min = 0."""
+    jour = datetime.date(2027, 4, 8)
+    agents = [
+        SimpleNamespace(
+            Code="A1", Nom="Alice MARTIN", Actif=True, Brigade="Site Nord", Est_Encadrant=True,
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+        SimpleNamespace(
+            Code="A2", Nom="Bob DUPONT", Actif=True, Brigade="Site Nord", Est_Encadrant=False,
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+        SimpleNamespace(
+            Code="A3", Nom="Claire BERNARD", Actif=True, Brigade="Site Sud", Est_Encadrant=False,
+            Rythme_Actif="5 jours (temps plein classique)", Jour_JOP_Actif="",
+            Demi_Jour_JOP_Actif="", Date_Premier_JOP_Actif=None,
+            Quotite_Travail="100 %", TP_Jours_Actif="",
+        ),
+    ]
+    # Matin : 1 encadrant + 2 agents ; Après-midi : 0 encadrant (1/2 CA) + 1 agent (1/2 CA)
+    demandes = [
+        SimpleNamespace(
+            id=1, Code_Agent="A1", Est_Valide=True, Date_Debut=jour, Date_Fin=jour,
+            Creneau="Après-midi uniquement", Motif="1/2 CA", Inclure_WE_Feries=False,
+        ),
+        SimpleNamespace(
+            id=2, Code_Agent="A2", Est_Valide=True, Date_Debut=jour, Date_Fin=jour,
+            Creneau="Après-midi uniquement", Motif="1/2 CA", Inclure_WE_Feries=False,
+        ),
+    ]
+    env = _base_tables_eval(
+        agents,
+        demandes=demandes,
+        parametres=[
+            SimpleNamespace(Cle="seuil_encadrants_min", Valeur=1),
+            SimpleNamespace(Cle="seuil_agents_hors_encadrants_min", Valeur=2),
+            SimpleNamespace(Cle="seuil_permanence_we", Valeur=2),
+        ],
+    )
+    etat = _eval_grist_formula(cc.FORMULE_ETAT_AGENTS, {"Date": jour, "Est_Ferie": False, "Jour": "Jeudi"}, env)
+    eff_enc = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS_ENCADRANTS, {"Date": jour, "Etat_Agents": etat}, env)
+    eff_ag = _eval_grist_formula(cc.FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS, {"Date": jour, "Etat_Agents": etat}, env)
+    assert eff_enc == 0
+    assert eff_ag == 1
+
+    alerte = _eval_grist_formula(
+        cc.FORMULE_ALERTE_EFFECTIFS,
+        {
+            "Date": jour,
+            "Est_Ferie": False,
+            "Effectifs_Presents": 2.0,
+            "Effectifs_Presents_Encadrants": eff_enc,
+            "Effectifs_Presents_Hors_Encadrants": eff_ag,
+        },
+        env,
+    )
+    assert "Encadrants < 1" in alerte
+    assert "Agents < 2" in alerte
+
+    # Avec seuil_encadrants_min = 0 et seuil_agents_hors_encadrants_min = 1 : aucune alerte
+    env_zero = _base_tables_eval(
+        agents,
+        demandes=demandes,
+        parametres=[
+            SimpleNamespace(Cle="seuil_encadrants_min", Valeur=0),
+            SimpleNamespace(Cle="seuil_agents_hors_encadrants_min", Valeur=1),
+            SimpleNamespace(Cle="seuil_permanence_we", Valeur=2),
+        ],
+    )
+    alerte_zero = _eval_grist_formula(
+        cc.FORMULE_ALERTE_EFFECTIFS,
+        {
+            "Date": jour,
+            "Est_Ferie": False,
+            "Effectifs_Presents": 2.0,
+            "Effectifs_Presents_Encadrants": eff_enc,
+            "Effectifs_Presents_Hors_Encadrants": eff_ag,
+        },
+        env_zero,
+    )
+    assert alerte_zero == ""
+
+
+def test_config_normaliser_sites_service_chaines_et_dicts():
+    """Vérifie la rétrocompatibilité de SITES_SERVICE avec chaînes simples et dictionnaires."""
+    import config as cfg
+
+    assert cfg._normaliser_sites_service(["Site Nord", {"nom": "Site Sud", "seuil": 2}, ""]) == [
+        {"nom": "Site Nord"},
+        {"nom": "Site Sud"},
+    ]
+    assert cfg._normaliser_sites_service([]) == []
 
 
 def test_formule_helper_compteurs_lit_planning_etat_agents():
@@ -842,6 +948,57 @@ def test_formule_situation_du_jour_unifiee_sans_attribut_planning():
     assert "Alice DUPONT" in html
     assert "Paul MARTIN" in html
     assert "Tous les agents" not in html
+    assert "badge-alerte-eff" in html
+
+
+def test_planning_collectif_infobulle_encadrants_agents():
+    """Vérifie l'infobulle Encadrants / Agents (matin/après-midi) dans FORMULE_PLANNING_COLLECTIF."""
+    from widgets.formule_infobulles import FORMULE_PLANNING_COLLECTIF
+
+    class _Table:
+        def __init__(self, rows):
+            self._rows = rows
+
+        @property
+        def all(self):
+            return list(self._rows)
+
+        def lookupRecords(self, **kwargs):
+            return [
+                r for r in self._rows
+                if all(getattr(r, k, None) == v for k, v in kwargs.items() if k != "sort_by")
+            ]
+
+    planning_rows = [
+        SimpleNamespace(
+            Date=datetime.date(2028, 3, 15),
+            Jour="Mercredi",
+            Effectifs_Presents=2.5,
+            Alerte_effectifs="⚠️ Agents < 2",
+            Est_Ferie=False,
+            Operations="",
+            Etat_Agents=json.dumps({"E1": ["", ""], "A1": ["", "1/2 CA"], "A2": ["", ""]}),
+        )
+    ]
+    agents_rows = [
+        SimpleNamespace(Code="E1", Nom="Bob DUPONT", Actif=True, Brigade="Site Nord", Ordre_Affichage=1, Est_Encadrant=True),
+        SimpleNamespace(Code="A1", Nom="Claire BERNARD", Actif=True, Brigade="Site Nord", Ordre_Affichage=2, Est_Encadrant=False),
+        SimpleNamespace(Code="A2", Nom="David LEROY", Actif=True, Brigade="Site Sud", Ordre_Affichage=3, Est_Encadrant=False),
+    ]
+    ns = {
+        "Agents": _Table(agents_rows),
+        "Planning": _Table(planning_rows),
+        "Demandes_Periodes": _Table([]),
+        "Referentiel_Codes": _Table([SimpleNamespace(Code="CA", Categorie="Absence", Compte_Absent=True)]),
+        "Types_Evenements": _Table([]),
+        "Evenements_Collectifs": _Table([]),
+        "Vacances_Scolaires": _Table([]),
+        "TODAY": lambda: datetime.date(2028, 3, 15),
+    }
+    wrapped = "def _eval():\n" + "\n".join("    " + line for line in FORMULE_PLANNING_COLLECTIF.splitlines()) + "\n"
+    exec(compile(wrapped, "<FORMULE_PLANNING_COLLECTIF>", "exec"), ns)
+    html = ns["_eval"]()
+    assert "Encadrants : 1 · Agents : 1 (M:2 / AM:1)" in html
 
 
 def test_configurer_page_aide_legende_patch_retourne_null(monkeypatch):

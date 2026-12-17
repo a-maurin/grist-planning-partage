@@ -61,7 +61,8 @@ _CLES_EXPORTEES = (
     "PLANNING_ANNEE",
     "ZONE_VACANCES",
     "SITES_SERVICE",
-    "SEUIL_EFFECTIF_GLOBAL",
+    "SEUIL_ENCADRANTS_MIN",
+    "SEUIL_AGENTS_HORS_ENCADRANTS_MIN",
     "SEUIL_PERMANENCE_WE",
     "VALIDATION_CONGES_ACTIVE",
     "AGENTS_INITIAUX",
@@ -100,6 +101,10 @@ if os.environ.get("GRIST_USE_EXAMPLE_CONFIG") != "1":
         for cle in _CLES_EXPORTEES:
             if hasattr(_local, cle):
                 _valeurs[cle] = getattr(_local, cle)
+        if not hasattr(_local, "SEUIL_AGENTS_HORS_ENCADRANTS_MIN") and hasattr(_local, "SEUIL_EFFECTIF_GLOBAL"):
+            _valeurs["SEUIL_AGENTS_HORS_ENCADRANTS_MIN"] = max(
+                0, int(getattr(_local, "SEUIL_EFFECTIF_GLOBAL")) - int(_valeurs["SEUIL_ENCADRANTS_MIN"])
+            )
     except ImportError:
         pass
 
@@ -153,15 +158,26 @@ EMAIL_PLACEHOLDER = str(_valeurs["EMAIL_PLACEHOLDER"] or "prenom.nom@exemple.fr"
 PLANNING_ANNEE = int(_valeurs["PLANNING_ANNEE"])
 ZONE_VACANCES = str(_valeurs["ZONE_VACANCES"] or "").strip()
 
-SITES_SERVICE = [
-    {"nom": str(site["nom"]).strip(), "seuil": int(site.get("seuil", 1))}
-    for site in (_valeurs["SITES_SERVICE"] or [])
-    if isinstance(site, dict) and str(site.get("nom", "")).strip()
-]
+def _normaliser_sites_service(sites_bruts):
+    """Normalise SITES_SERVICE (chaînes ou dictionnaires) en liste de {'nom': ...}."""
+    resultat = []
+    for site in sites_bruts or []:
+        if isinstance(site, dict):
+            nom = str(site.get("nom", "")).strip()
+        else:
+            nom = str(site or "").strip()
+        if nom:
+            resultat.append({"nom": nom})
+    return resultat
+
+
+SITES_SERVICE = _normaliser_sites_service(_valeurs["SITES_SERVICE"])
 SITES_NOMS = [site["nom"] for site in SITES_SERVICE]
 
-SEUIL_EFFECTIF_GLOBAL = int(_valeurs["SEUIL_EFFECTIF_GLOBAL"])
-SEUIL_PERMANENCE_WE = int(_valeurs["SEUIL_PERMANENCE_WE"])
+SEUIL_ENCADRANTS_MIN = max(0, int(_valeurs["SEUIL_ENCADRANTS_MIN"]))
+SEUIL_AGENTS_HORS_ENCADRANTS_MIN = max(0, int(_valeurs["SEUIL_AGENTS_HORS_ENCADRANTS_MIN"]))
+SEUIL_EFFECTIF_GLOBAL = SEUIL_ENCADRANTS_MIN + SEUIL_AGENTS_HORS_ENCADRANTS_MIN
+SEUIL_PERMANENCE_WE = max(0, int(_valeurs["SEUIL_PERMANENCE_WE"]))
 VALIDATION_CONGES_ACTIVE = bool(_valeurs["VALIDATION_CONGES_ACTIVE"])
 AGENTS_INITIAUX = list(_valeurs["AGENTS_INITIAUX"] or [])
 INSERER_DONNEES_DEMO = bool(_valeurs["INSERER_DONNEES_DEMO"])

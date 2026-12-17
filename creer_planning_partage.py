@@ -25,7 +25,8 @@ from config import (
     INSERER_DONNEES_DEMO,
     ORG_ID,
     PLANNING_ANNEE,
-    SEUIL_EFFECTIF_GLOBAL,
+    SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
+    SEUIL_ENCADRANTS_MIN,
     SEUIL_PERMANENCE_WE,
     SITES_NOMS,
     SITES_SERVICE,
@@ -34,7 +35,6 @@ from config import (
     VALIDATION_CONGES_ACTIVE,
     WORKSPACE_NAME,
     ZONE_VACANCES,
-    cle_seuil_site,
     get_grist_credentials,
     verifier_reponse_grist,
 )
@@ -405,6 +405,8 @@ def _definitions_tables_initiales():
                 {"id": "Operations", "fields": {"label": "Opérations / Réunions", "type": "Text"}},
                 {"id": "Etat_Agents", "fields": {"label": "État des agents (JSON)", "type": "Text"}},
                 {"id": "Effectifs_Presents", "fields": {"label": "Effectif présent", "type": "Numeric"}},
+                {"id": "Effectifs_Presents_Encadrants", "fields": {"label": "Encadrants présents (min demi-journée)", "type": "Numeric", "untieColIdFromLabel": True}},
+                {"id": "Effectifs_Presents_Hors_Encadrants", "fields": {"label": "Agents présents hors encadrants (min demi-journée)", "type": "Numeric", "untieColIdFromLabel": True}},
                 {"id": "Effectifs_Par_Site", "fields": {"label": "Effectifs par site (JSON)", "type": "Text"}},
                 {"id": "Alerte_effectifs", "fields": {"label": "Alerte effectifs", "type": "Text"}},
             ],
@@ -460,6 +462,7 @@ def _definitions_tables_initiales():
                 {"id": "Brigade", "fields": {"label": "Implantation", "type": "Choice", "widgetOptions": json.dumps({"choices": SITES_NOMS})}},
                 {"id": "Actif", "fields": {"label": "Actif", "type": "Bool"}},
                 {"id": "Est_Gestionnaire", "fields": {"label": "Gestionnaire", "type": "Bool"}},
+                {"id": "Est_Encadrant", "fields": {"label": "Encadrant", "type": "Bool", "untieColIdFromLabel": True, "widgetOptions": json.dumps({"widget": "CheckBox"})}},
                 {"id": "Ordre_Affichage", "fields": {"label": "Ordre d'affichage", "type": "Int"}},
                 {"id": "Quotite_Travail", "fields": {"label": "Quotité de travail", "type": "Choice"}},
                 {"id": "Rythme_Actif", "fields": {"label": "Rythme de travail actif", "type": "Choice"}},
@@ -710,18 +713,28 @@ def peupler_donnees_initiales(
     inserer_demo=INSERER_DONNEES_DEMO,
 ):
     """Peuple les référentiels, dates, jours fériés, vacances et agents de manière strictement idempotente."""
-    sites = SITES_SERVICE if sites_service is None else list(sites_service)
+    raw_sites = SITES_SERVICE if sites_service is None else list(sites_service)
+    sites = [
+        {"nom": s["nom"].strip() if isinstance(s, dict) else str(s or "").strip()}
+        for s in raw_sites
+        if (s.get("nom") if isinstance(s, dict) else s)
+    ]
     agents = AGENTS_INITIAUX if agents_initiaux is None else list(agents_initiaux)
 
-    # 1. Parametres (globaux + 0, 1 ou N sites)
+    # 1. Parametres (seuils par demi-journée Encadrants/Agents, WE et validation)
     params_existants = {
         rec["fields"].get("Cle") for rec in _lire_enregistrements(api_url, headers, doc_id, "Parametres")
     }
     params_attendus = [
         {
-            "Cle": "seuil_effectif_global",
-            "Valeur": SEUIL_EFFECTIF_GLOBAL,
-            "Description": "Seuil minimum d'effectif global en semaine",
+            "Cle": "seuil_encadrants_min",
+            "Valeur": SEUIL_ENCADRANTS_MIN,
+            "Description": "Seuil minimum d'encadrants présents par demi-journée (jours ouvrés)",
+        },
+        {
+            "Cle": "seuil_agents_hors_encadrants_min",
+            "Valeur": SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
+            "Description": "Seuil minimum d'agents présents hors encadrants par demi-journée (jours ouvrés)",
         },
         {
             "Cle": "seuil_permanence_we",
@@ -734,12 +747,6 @@ def peupler_donnees_initiales(
             "Description": "Validation hiérarchique des absences et rythmes (0 = saisie prévisionnelle libre, 1 = validation requise)",
         },
     ]
-    for site in sites:
-        params_attendus.append({
-            "Cle": cle_seuil_site(site["nom"]),
-            "Valeur": int(site.get("seuil", 1)),
-            "Description": f"Seuil minimum d'effectif en semaine pour l'implantation {site['nom']}",
-        })
     _ajouter_enregistrements(
         api_url, headers, doc_id, "Parametres",
         [p for p in params_attendus if p["Cle"] not in params_existants],
@@ -880,6 +887,7 @@ def peupler_donnees_initiales(
                 "Brigade": ag.get("Brigade", sites[0]["nom"] if sites else ""),
                 "Actif": bool(ag.get("Actif", True)),
                 "Est_Gestionnaire": bool(ag.get("Est_Gestionnaire", False)),
+                "Est_Encadrant": bool(ag.get("Est_Encadrant", ag.get("est_encadrant", False))),
                 "Ordre_Affichage": int(ag.get("Ordre_Affichage", 100)),
                 "Quotite_Travail": ag.get("Quotite_Travail", "100 %"),
                 "Rythme_Actif": ag.get("Rythme_Actif", "5 jours (temps plein classique)"),
@@ -899,6 +907,7 @@ def peupler_donnees_initiales(
             "Brigade": "",
             "Actif": False,
             "Est_Gestionnaire": False,
+            "Est_Encadrant": False,
             "Ordre_Affichage": 999,
             "Quotite_Travail": "100 %",
             "Rythme_Actif": "5 jours (temps plein classique)",

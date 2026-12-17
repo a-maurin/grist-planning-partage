@@ -359,36 +359,48 @@ for site, codes in sorted(par_site.items()):
 return json.dumps(res, ensure_ascii=False)"""
 )
 
-FORMULE_ALERTE_EFFECTIFS = """import json, re, unicodedata
+def _build_effectifs_demi_journee_min_formula(encadrant_only):
+    """Construit la formule min(matin, après-midi) pour encadrants ou agents hors encadrants."""
+    flag_lit = "True" if encadrant_only else "False"
+    return (
+        _BLOC_IS_ABS
+        + f"""
+group_codes = {{
+    a.Code
+    for a in Agents.lookupRecords(Actif=True)
+    if getattr(a, "Code", "") not in ("", "TOUS")
+    and getattr(a, "Nom", "") != "Tous les agents"
+    and bool(getattr(a, "Est_Encadrant", False)) is {flag_lit}
+}}
+matin = sum(1 for c in group_codes if not is_abs((d.get(c) or ["", ""])[0]))
+aprem = sum(1 for c in group_codes if not is_abs((d.get(c) or ["", ""])[1]))
+return min(matin, aprem)"""
+    )
 
-if not $Date:
+
+FORMULE_EFFECTIFS_PRESENTS_ENCADRANTS = _build_effectifs_demi_journee_min_formula(True)
+FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS = _build_effectifs_demi_journee_min_formula(False)
+
+FORMULE_ALERTE_EFFECTIFS = """if not $Date:
     return ""
-
-def _slug(txt):
-    brut = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-zA-Z0-9]+", "_", brut).strip("_").lower() or "site"
-
-alertes = []
 if $Date.weekday() < 5 and not $Est_Ferie:
-    r_glob = Parametres.lookupOne(Cle="seuil_effectif_global")
-    p_glob = r_glob.Valeur if r_glob else 4
-    if $Effectifs_Presents < p_glob:
-        alertes.append(f"⚠️ Effectif faible (< {int(p_glob)})")
-    try:
-        par_site = json.loads($Effectifs_Par_Site) if $Effectifs_Par_Site else {}
-    except Exception:
-        par_site = {}
-    for site, eff in par_site.items():
-        r_site = Parametres.lookupOne(Cle=f"seuil_effectif_site_{_slug(site)}")
-        if r_site and r_site.Valeur is not None and eff < r_site.Valeur:
-            alertes.append(f"⚠️ {site} (< {int(r_site.Valeur)})")
-else:
-    r_perm = Parametres.lookupOne(Cle="seuil_permanence_we")
-    p_perm = r_perm.Valeur if r_perm else 2
-    if $Effectifs_Presents < p_perm:
-        alertes.append(f"⚠️ Permanence (< {int(p_perm)})")
-
-return " | ".join(alertes)"""
+    r_enc = Parametres.lookupOne(Cle="seuil_encadrants_min")
+    s_enc = int(r_enc.Valeur) if r_enc and r_enc.Valeur is not None else 1
+    r_ag = Parametres.lookupOne(Cle="seuil_agents_hors_encadrants_min")
+    s_ag = int(r_ag.Valeur) if r_ag and r_ag.Valeur is not None else 4
+    enc = $Effectifs_Presents_Encadrants if $Effectifs_Presents_Encadrants is not None else 0
+    ag = $Effectifs_Presents_Hors_Encadrants if $Effectifs_Presents_Hors_Encadrants is not None else 0
+    alertes = []
+    if enc < s_enc:
+        alertes.append(f"Encadrants < {s_enc}")
+    if ag < s_ag:
+        alertes.append(f"Agents < {s_ag}")
+    return ("⚠️ " + " · ".join(alertes)) if alertes else ""
+r_perm = Parametres.lookupOne(Cle="seuil_permanence_we")
+s_perm = int(r_perm.Valeur) if r_perm and r_perm.Valeur is not None else 2
+eff = $Effectifs_Presents if $Effectifs_Presents is not None else 0
+return f"⚠️ Permanence WE/JF (< {s_perm})" if eff < s_perm else ""
+"""
 
 FORMULE_HELPER_COMPTEURS = f"""import json
 code = $Code_Agent
@@ -563,6 +575,8 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         ("Operations", "Opérations / Réunions", "Text", FORMULE_OPERATIONS),
         ("Etat_Agents", "État des agents (JSON)", "Text", FORMULE_ETAT_AGENTS),
         ("Effectifs_Presents", "Effectif présent", "Numeric", FORMULE_EFFECTIFS_PRESENTS),
+        ("Effectifs_Presents_Encadrants", "Encadrants présents (min demi-journée)", "Numeric", FORMULE_EFFECTIFS_PRESENTS_ENCADRANTS),
+        ("Effectifs_Presents_Hors_Encadrants", "Agents présents hors encadrants (min demi-journée)", "Numeric", FORMULE_EFFECTIFS_PRESENTS_HORS_ENCADRANTS),
         ("Effectifs_Par_Site", "Effectifs par site (JSON)", "Text", FORMULE_EFFECTIFS_PAR_SITE),
         ("Alerte_effectifs", "Alerte effectifs", "Text", FORMULE_ALERTE_EFFECTIFS),
     ):
@@ -626,6 +640,12 @@ def configurer_colonnes(api_url=None, headers=None, doc_id=DOC_ID, sites_noms=No
         "label": "Quotité de travail",
         "type": "Choice",
         "widgetOptions": json.dumps({"choices": QUOTITES_CHOICES}),
+    })
+    _upsert_colonne(actions, cols_ag, "Agents", "Est_Encadrant", {
+        "label": "Encadrant",
+        "type": "Bool",
+        "isFormula": False,
+        "widgetOptions": json.dumps({"widget": "CheckBox"}),
     })
     _upsert_colonne(actions, cols_ag, "Agents", "Est_Connecte", {
         "label": "Est connecté",

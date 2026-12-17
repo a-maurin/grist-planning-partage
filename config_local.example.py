@@ -29,14 +29,17 @@ PLANNING_ANNEE = 2027
 ZONE_VACANCES = "Zone A"
 
 # Implantations / sites du service (0, 1 ou N sites configurables)
+# Les chaînes simples ("Site Nord") et les dictionnaires ({"nom": "Site Nord"}) sont acceptés.
 # Laissez une liste vide [] pour un service mono-site sans filtre d'implantation.
 SITES_SERVICE = [
-    {"nom": "Site Nord", "seuil": 2},
-    {"nom": "Site Sud", "seuil": 2},
+    "Site Nord",
+    "Site Sud",
 ]
 
-# Seuils d'effectifs et mode de validation initial
-SEUIL_EFFECTIF_GLOBAL = 4
+# Seuils d'effectifs par demi-journée (min matin/après-midi) et mode de validation initial
+# SEUIL_ENCADRANTS_MIN peut valoir 0 pour une équipe sans encadrants distincts.
+SEUIL_ENCADRANTS_MIN = 1
+SEUIL_AGENTS_HORS_ENCADRANTS_MIN = 2
 SEUIL_PERMANENCE_WE = 2
 VALIDATION_CONGES_ACTIVE = False
 
@@ -51,6 +54,8 @@ AGENTS_INITIAUX = [
         "Brigade": "Site Nord",
         "Actif": True,
         "Est_Gestionnaire": True,
+        # Compte administrateur technique / OWNER : laissé à False pour ne pas fausser le comptage d'encadrants
+        "Est_Encadrant": False,
         "Quotite_Travail": "100 %",
         "Rythme_Actif": "5 jours (temps plein classique)",
         "Ordre_Affichage": 1,
@@ -63,6 +68,7 @@ AGENTS_INITIAUX = [
         "Brigade": "Site Nord",
         "Actif": True,
         "Est_Gestionnaire": True,
+        "Est_Encadrant": True,
         "Quotite_Travail": "100 %",
         "Rythme_Actif": "4,5 jours (1/2 repos par semaine)",
         "Jour_JOP_Actif": "Vendredi",
@@ -77,6 +83,7 @@ AGENTS_INITIAUX = [
         "Brigade": "Site Nord",
         "Actif": True,
         "Est_Gestionnaire": False,
+        "Est_Encadrant": False,
         "Quotite_Travail": "80 %",
         "Rythme_Actif": "5 jours (temps plein classique)",
         "TP_Jours_Actif": '["Mercredi_M", "Mercredi_AM"]',
@@ -90,6 +97,7 @@ AGENTS_INITIAUX = [
         "Brigade": "Site Sud",
         "Actif": True,
         "Est_Gestionnaire": False,
+        "Est_Encadrant": False,
         "Quotite_Travail": "100 %",
         "Rythme_Actif": "4 jours (1 repos par semaine)",
         "Jour_JOP_Actif": "Mercredi",
@@ -103,6 +111,7 @@ AGENTS_INITIAUX = [
         "Brigade": "Site Sud",
         "Actif": True,
         "Est_Gestionnaire": False,
+        "Est_Encadrant": False,
         "Quotite_Travail": "100 %",
         "Rythme_Actif": "5 jours (temps plein classique)",
         "Ordre_Affichage": 5,

@@ -43,6 +43,8 @@ from config import (
     EXPORT_FILENAME,
     PLANNING_ANNEE,
     SERVICE_NOM,
+    SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
+    SEUIL_ENCADRANTS_MIN,
     TABLE_PLANNING,
     ZONE_VACANCES,
     get_grist_credentials,
@@ -68,7 +70,20 @@ def _resolve_grist_credentials(api_url=None, api_key=None):
     return normaliser_grist_api_url(resolved_url), str(resolved_key).strip()
 
 
-AGENTS = [{"id": a["Code"], "name": a["Nom"]} for a in AGENTS_INITIAUX]
+AGENTS = [
+    {
+        "id": a["Code"],
+        "name": a["Nom"],
+        "est_encadrant": bool(a.get("Est_Encadrant", a.get("est_encadrant", False))),
+    }
+    for a in AGENTS_INITIAUX
+]
+DEFAULT_ENCADRANTS_CODES = {a["id"] for a in AGENTS if a.get("est_encadrant")}
+DEFAULT_ENCADRANTS_NAMES = {a["name"] for a in AGENTS if a.get("est_encadrant")}
+DEFAULT_SEUILS_ALERTE = {
+    "encadrants": SEUIL_ENCADRANTS_MIN,
+    "agents": SEUIL_AGENTS_HORS_ENCADRANTS_MIN,
+}
 
 ABSENCE_CODES = {
     "Repos", "RH", "1/2 RH", "JOP", "1/2 JOP", "RC", "1/2 RC",
@@ -403,13 +418,93 @@ def load_agents_from_grist(api_url=None, api_key=None):
                 if not nom or not code or code == "TOUS" or nom == "Tous les agents" or f.get("Actif") is False:
                     continue
                 ord_val = int(f.get("Ordre_Affichage") or fallback_order.get(code, 100))
-                rows.append((ord_val, nom, {"id": code, "name": nom}))
+                raw_enc = f.get("Est_Encadrant")
+                est_enc = bool(raw_enc) if raw_enc is not None else (code in DEFAULT_ENCADRANTS_CODES)
+                rows.append((ord_val, nom, {"id": code, "name": nom, "est_encadrant": est_enc}))
             if rows:
                 rows.sort(key=lambda x: (x[0], x[1]))
                 return [x[2] for x in rows]
     except Exception:
         pass
     return list(AGENTS)
+
+
+def load_seuils_from_grist(api_url=None, api_key=None):
+    """Charge les seuils d'alerte effectifs depuis Parametres avec repli propre."""
+    seuils = dict(DEFAULT_SEUILS_ALERTE)
+    try:
+        api_url, api_key = _resolve_grist_credentials(api_url, api_key)
+        doc_id = _get_doc_id()
+        headers = {"Authorization": f"Bearer {api_key}"}
+        resp = requests.get(f"{api_url}/docs/{doc_id}/tables/Parametres/records", headers=headers, timeout=REQUEST_TIMEOUT)
+        if resp.status_code == 200:
+            for rec in resp.json().get("records", []):
+                f = rec.get("fields", {})
+                cle = str(f.get("Cle") or "").strip()
+                val = f.get("Valeur")
+                if val is None:
+                    continue
+                if cle == "seuil_encadrants_min":
+                    seuils["encadrants"] = int(val)
+                elif cle == "seuil_agents_hors_encadrants_min":
+                    seuils["agents"] = int(val)
+    except Exception:
+        pass
+    return seuils
+
+
+def _resolve_encadrants_set(encadrants=None):
+    if encadrants is not None:
+        return {str(x).strip() for x in encadrants if str(x).strip()}
+    return set(DEFAULT_ENCADRANTS_NAMES) | set(DEFAULT_ENCADRANTS_CODES)
+
+
+def _compute_day_presence_stats(dr, agents, pending_map, absence_rules, encadrants_set):
+    dt = dr["Date"]
+    cur_d = dt.date() if isinstance(dt, datetime.datetime) else dt
+    pres = 0.0
+    enc_m = 0
+    enc_am = 0
+    ag_m = 0
+    ag_am = 0
+    for a in agents:
+        matin_code = str(dr.get(f"{a}_Matin", "") or "").strip()
+        apres_code = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
+        matin_raw = str(dr.get(f"{a}_RawMatin", matin_code) or "").strip()
+        aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", apres_code) or "").strip()
+        p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
+        p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
+        eff_matin_raw = p_m if _can_override_with_pending(matin_code, p_m) else matin_raw
+        eff_aprem_raw = p_a if _can_override_with_pending(apres_code, p_a) else aprem_raw
+        abs_m = is_slot_absent(eff_matin_raw, absence_rules=absence_rules, dt=dt)
+        abs_a = is_slot_absent(eff_aprem_raw, absence_rules=absence_rules, dt=dt)
+        if not abs_m:
+            pres += 0.5
+        if not abs_a:
+            pres += 0.5
+        is_enc = (a.strip() in encadrants_set) or (get_agent_initials(a) in encadrants_set)
+        if is_enc:
+            if not abs_m:
+                enc_m += 1
+            if not abs_a:
+                enc_am += 1
+        else:
+            if not abs_m:
+                ag_m += 1
+            if not abs_a:
+                ag_am += 1
+    return pres, min(enc_m, enc_am), min(ag_m, ag_am)
+
+
+def _is_workday_effectif_alert(dr, agents, enc_min, ag_min, seuils=None):
+    dt = dr["Date"]
+    if dt.weekday() >= 5:
+        return False
+    op = str(dr.get("Operations", "") or "").strip()
+    if op == "JF" or any(str(dr.get(f"{a}_Matin", "")).strip() == "JF" for a in agents):
+        return False
+    s = seuils if seuils is not None else DEFAULT_SEUILS_ALERTE
+    return enc_min < s.get("encadrants", SEUIL_ENCADRANTS_MIN) or ag_min < s.get("agents", SEUIL_AGENTS_HORS_ENCADRANTS_MIN)
 
 
 def load_data_from_grist(api_url=None, api_key=None):
@@ -642,7 +737,7 @@ def load_pending_demands_from_grist(
         return {}
 
 
-def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None, pending_demands=None):
+def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
     """Génère la feuille Planning_partage enrichie (en-têtes 2 niveaux, volets figés, nuancier flashy et mise en page A3 R/V)."""
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
@@ -751,27 +846,15 @@ def create_linear_planning(ws, df, agents, vacances_list=None, absence_rules=Non
 
         # Décompte effectifs présents (inclut les souhaits en attente affichés)
         pending_map = pending_demands or {}
-        pres = 0.0
-        for a in agents:
-            matin_code = str(dr.get(f"{a}_Matin", "") or "").strip()
-            apres_code = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
-            matin_raw = str(dr.get(f"{a}_RawMatin", matin_code) or "").strip()
-            aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", apres_code) or "").strip()
-            p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
-            p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
-            eff_matin_raw = p_m if _can_override_with_pending(matin_code, p_m) else matin_raw
-            eff_aprem_raw = p_a if _can_override_with_pending(apres_code, p_a) else aprem_raw
-            if not is_slot_absent(eff_matin_raw, absence_rules=absence_rules, dt=dt):
-                pres += 0.5
-            if not is_slot_absent(eff_aprem_raw, absence_rules=absence_rules, dt=dt):
-                pres += 0.5
+        enc_set = _resolve_encadrants_set(encadrants)
+        pres, enc_min, ag_min = _compute_day_presence_stats(dr, agents, pending_map, absence_rules, enc_set)
 
         pres_cell = ws.cell(row=r, column=3, value=int(pres) if pres == int(pres) else f"{pres:.1f}")
         pres_cell.alignment = CENTER
         pres_cell.border = THIN_BORDER
         pres_cell.font = BOLD_FONT
 
-        if pres < 4 and dt.weekday() < 5 and op != "JF" and not any(str(dr.get(f"{a}_Matin", "")).strip() == "JF" for a in agents):
+        if _is_workday_effectif_alert(dr, agents, enc_min, ag_min, seuils=seuils):
             pres_cell.fill = low_pres_fill
             pres_cell.font = low_pres_font
         else:
@@ -983,7 +1066,7 @@ def create_synthesis(ws, df, agents, start_row, pending_demands=None):
     for c in range(2, 2 + len(agents)):
         ws.column_dimensions[get_column_letter(c)].width = 8
 
-def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None, pending_demands=None):
+def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_rows, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     month_title_fill = PatternFill(start_color="D0E1FD", end_color="D0E1FD", fill_type="solid")
@@ -1038,26 +1121,14 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
                 date_cell.font = Font(name='Arial', size=10, bold=False, color='5F3DC4')
 
             pending_map = pending_demands or {}
-            pres = 0.0
-            for a in agents:
-                matin_code = str(dr.get(f"{a}_Matin", "") or "").strip()
-                apres_code = str(dr.get(f"{a}_AprèsMidi", "") or "").strip()
-                matin_raw = str(dr.get(f"{a}_RawMatin", matin_code) or "").strip()
-                aprem_raw = str(dr.get(f"{a}_RawAprèsMidi", apres_code) or "").strip()
-                p_m = pending_map.get((cur_d, a.strip(), "Matin"), "")
-                p_a = pending_map.get((cur_d, a.strip(), "AprèsMidi"), "")
-                eff_matin_raw = p_m if _can_override_with_pending(matin_code, p_m) else matin_raw
-                eff_aprem_raw = p_a if _can_override_with_pending(apres_code, p_a) else aprem_raw
-                if not is_slot_absent(eff_matin_raw, absence_rules=absence_rules, dt=dr['Date']):
-                    pres += 0.5
-                if not is_slot_absent(eff_aprem_raw, absence_rules=absence_rules, dt=dr['Date']):
-                    pres += 0.5
+            enc_set = _resolve_encadrants_set(encadrants)
+            pres, enc_min, ag_min = _compute_day_presence_stats(dr, agents, pending_map, absence_rules, enc_set)
 
             pres_cell = ws.cell(row=r, column=pres_col, value=int(pres) if pres == int(pres) else f"{pres:.1f}" if pres > 0 else 0)
             pres_cell.font = BOLD_FONT
             pres_cell.alignment = WRAP_ALIGNMENT
             pres_cell.border = THIN_BORDER
-            if pres < 4 and dr['Date'].weekday() < 5 and not any(str(dr.get(f"{a}_Matin", "")).strip() == "JF" for a in agents):
+            if _is_workday_effectif_alert(dr, agents, enc_min, ag_min, seuils=seuils):
                 pres_cell.fill = PatternFill(start_color="F8CECC", end_color="F8CECC", fill_type="solid")
             else:
                 pres_cell.fill = PatternFill(start_color="FFC1CC", end_color="FFC1CC", fill_type="solid")
@@ -1169,7 +1240,7 @@ def apply_formatting_and_present(ws, df, agents, block_start_cols, group_start_r
         legend_cell = ws.cell(row=legend_row, column=1, value=PENDING_LEGEND_TEXT)
         legend_cell.font = Font(name='Arial', size=9, italic=True, color='4B5563')
 
-def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None, pending_demands=None):
+def create_planning_partage_final(df, agents, path, vacances_list=None, absence_rules=None, pending_demands=None, encadrants=None, seuils=None):
     if hasattr(df, "to_dict"):
         df = df.to_dict(orient="records")
     if vacances_list is None:
@@ -1187,6 +1258,8 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
         vacances_list,
         absence_rules=absence_rules,
         pending_demands=pending_demands,
+        encadrants=encadrants,
+        seuils=seuils,
     )
 
     # Feuille 2 : Planning trimestriel officiel
@@ -1225,6 +1298,8 @@ def create_planning_partage_final(df, agents, path, vacances_list=None, absence_
         vacances_list,
         absence_rules=absence_rules,
         pending_demands=pending_demands,
+        encadrants=encadrants,
+        seuils=seuils,
     )
 
     # Feuille 3 : Synthèse annuelle
@@ -1254,6 +1329,9 @@ def main():
         vacances_list = load_vacances_from_grist()
         absence_rules = load_absence_rules_from_grist()
         pending_demands = load_pending_demands_from_grist()
+        agents_meta = load_agents_from_grist()
+        encadrants = {a["name"] for a in agents_meta if a.get("est_encadrant")} | {a["id"] for a in agents_meta if a.get("est_encadrant")}
+        seuils = load_seuils_from_grist()
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         versioned_file = os.path.join(ARCHIVES_DIR, f"Planning_partage_{timestamp}.xlsx")
@@ -1266,6 +1344,8 @@ def main():
             vacances_list,
             absence_rules=absence_rules,
             pending_demands=pending_demands,
+            encadrants=encadrants,
+            seuils=seuils,
         )
         create_planning_partage_final(
             df,
@@ -1274,6 +1354,8 @@ def main():
             vacances_list,
             absence_rules=absence_rules,
             pending_demands=pending_demands,
+            encadrants=encadrants,
+            seuils=seuils,
         )
 
         print("\nTraitement achevé sans erreur.")
