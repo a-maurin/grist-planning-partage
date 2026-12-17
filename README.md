@@ -1,51 +1,36 @@
 # Planning partagé pour Grist
 
-Solution complète de gestion de planning d'équipe, de congés, de rythmes de travail, de permanences et d'opérations collectives déployée sur [Grist](https://www.getgrist.com/) et compatible avec La Suite numérique.
+Application de gestion de planning d'équipe construite dans [Grist](https://www.getgrist.com/), compatible avec La Suite numérique. Elle couvre les présences, les congés, le télétravail, les rythmes de travail, les astreintes, les permanences et les opérations collectives d'un service.
 
 ## Besoin métier
 
-Les équipes et services territoriaux ont besoin d'une vision partagée des présences, absences, télétravails, astreintes, permanences et opérations collectives sans conflits d'édition de tableurs partagés. L'application remplace les classeurs bureautiques par des interfaces web intégrées dans Grist, tout en garantissant la confidentialité des commentaires individuels, arrêts maladie et arbitrages hiérarchiques.
+Les services territoriaux ont besoin d'une vision partagée des présences et des absences, sans les conflits d'édition d'un tableur partagé. L'application remplace les classeurs bureautiques par des pages web intégrées à Grist. Elle garantit la confidentialité des commentaires individuels, des arrêts maladie et des arbitrages de la hiérarchie.
 
-L'outil s'adapte à tout service grâce à une configuration centralisée : année cible configurable, calendrier des jours fériés calculé automatiquement pour toute année, vacances scolaires Zones A, B ou C, organisation mono-site ou multi-sites (`0`, `1` ou `N` implantations avec seuils d'effectifs dédiés par demi-journée) et paramétrage dynamique des activités comptées comme absentes (`Compte_Absent`).
+Chaque service adapte l'outil à sa situation, par un simple fichier de configuration :
 
-## Architecture technique
+- l'année du planning, au choix ;
+- les jours fériés, calculés automatiquement pour n'importe quelle année ;
+- les vacances scolaires de la zone A, B ou C, ou aucune ;
+- un service sur un seul site ou sur plusieurs sites, chaque site ayant ses propres seuils d'effectif minimal, le matin et l'après-midi ;
+- les activités qui comptent comme une absence dans les effectifs (par exemple un congé oui, une formation non), réglables dans la page « ⚙️ Paramètres ».
 
-Le classeur Grist repose sur dix-sept tables créées automatiquement par script, avec deux tables principales intemporelles (`Planning` et `Synthese`) pour éviter tout millésime figé dans le schéma :
+## Ce que couvre le planning
 
-- `Planning` : calendrier annuel quotidien avec calcul réactif `Etat_Agents` (JSON), effectifs présents globaux et par demi-journée (matin et après-midi), `Effectifs_Par_Site` (JSON multi-sites), alertes de seuils et opérations collectives du jour ;
-- `Synthese` : 26 compteurs annuels répartis sur 7 familles (`CA`, `CA n-1`, `CA-FRAC`, `CAEX`, `CAMA`, `RTT`, `JOP`, `CET`, `REC`, `RJOP`, `RHN`, `JSOL`, `TP`, `ASA`, `MO`, `CM`, `CPAT`, `ADOP`, `ST`, `DT`, `JFT`, `ASEN`, `ASIE`, `PAP`, `TT_FLOT` abrégé `TT` / `1/2 TT`, `FORM`) calculés directement depuis `Planning.Etat_Agents` et `Permanences_PAP`, ainsi que les codes de repos calendaires (`Repos`, `JF`, `RH`) ;
-- `Agents` : annuaire des agents, implantations, droit d'encadrement (`Est_Encadrant`), quotités, cycles JOP et grilles de temps partiel récurrent ;
-- `Demandes_Periodes` : déclarations de congés, télétravails et activités (y compris la pose et la suppression en lot des congés, absences, télétravail et temps partiels) avec détection des chevauchements, audit automatique et demandes d'annulation ;
-- `Parametres_Synthese` : activation ou masquage des 26 compteurs affichés dans « 📊 Ma synthèse » et « 📈 Synthèse annuelle » (les congés sensibles `MO`, `CM`, `CPAT` et `ADOP` sont masqués par défaut) ;
-- `Permanences_PAP` : planification des agents « Prêt à partir » (`PAP`) par demi-journée, intégrée à la situation du jour, au planning collectif, à la vue direction anonymisée et aux compteurs ;
-- `Lecteurs_Externes`, `Vues_Agents_HTML` et `Planning_HTML` (avec colonne dédiée `Html_Direction` anonymisée `ABS` / `1/2 ABS` intégrant `PAP`) : cloisonnement natif pour l'accès lecture seule externe (table `Lecteurs_Externes` vide par défaut) ;
-- `Ressources_Gestionnaires` : table dédiée et bloc Fiche natif dans « 🛡️ Espace Encadrants » pour diffuser l'archive portable Windows (`Export_Planning_partage_portable.zip`) aux encadrants sans service tiers ;
-- `Referentiel_Codes`, `Types_Evenements`, `Evenements_Collectifs`, `Parametres`, `Jours_Feries`, `Vacances_Scolaires` et `Acces_Gestionnaires`.
+Le planning s'organise en deux espaces, accessibles depuis le navigateur sans rien installer.
 
-Dix-huit pages organisées en deux espaces composent l'interface (sept pages côté agents et onze pages sous l'espace encadrants), sans aucun identifiant numérique de vue codé en dur :
+Les agents consultent la situation du jour et le planning de l'équipe, déclarent leurs congés, leur télétravail et leurs activités (y compris en lot), règlent leur rythme de travail ou leur temps partiel récurrent, et suivent leurs compteurs personnels.
 
-- Espace agents : « 📍 Situation du jour », « 📅 Planning partagé » (vue interactive pleine page avec filtres d'en-tête figés sur `Date`, `Effectif`, `Opérations / Réunions` et chaque agent, réinitialisation rapide, ancrage du défilement et panneau de saisie intégré avec pose en lot multi-motifs et arbitrage direct pour les encadrants), « 👤 Mon espace » (semainier individuel et suivi « 📋 Mes saisies » avec suppression en lot filtrable par motif), « 📝 Déclarer une activité ou un congé », « ⏱️ Mon rythme de travail », « 📊 Ma synthèse » (compteurs individuels filtrés `> 0`, rythme actif, demandes en attente et récapitulatif mensuel imprimable) et « ❓ Aide et légende ».
-- Espace encadrants : « 🛡️ Espace Encadrants » (tableau de bord synthétique et bloc Fiche natif de téléchargement de l'outil d'export Excel portable Windows), « ⚖️ Arbitrages » (frise chronologique multi-sites pour les congés, arbitrage permanent des week-ends et jours fériés travaillés `ST`/`DT`/`JFT`, conflits opérationnels, seuils de sécurité par demi-journée, rythmes `JOP`/`TP` et bascule du mode prévisionnel), « 🗂️ Historique des saisies » (détection des chevauchements, suppression en lot et export CSV UTF-8), « 🛠️ Saisie pour un tiers », « 📌 Événements et opérations », « 👥 Gestion des agents », « 📈 Synthèse annuelle », « ⚙️ Paramètres » (seuils par demi-journée, case `Compte_Absent` par type d'activité et section « 📊 Compteurs affichés dans la synthèse »), « 🏷️ Légende des codes de service », « 🎉 Jours fériés » et « 🎒 Vacances scolaires ».
+Les encadrants arbitrent les demandes de congés et les week-ends ou jours fériés travaillés, surveillent les seuils d'effectif par demi-journée, planifient les permanences « Prêt à partir » (`PAP`) et les opérations collectives, saisissent pour un tiers, gèrent l'annuaire des agents et les paramètres, et exportent le planning vers Excel.
 
-Les guides détaillés figurent dans [docs/guide_utilisateur_planning_grist.md](docs/guide_utilisateur_planning_grist.md), [docs/tutoriel_agents_editeurs.md](docs/tutoriel_agents_editeurs.md) et [docs/tutoriel_gestionnaires_proprietaires.md](docs/tutoriel_gestionnaires_proprietaires.md).
+Une vue anonymisée (absences regroupées en `ABS` ou `1/2 ABS`) peut être ouverte en lecture seule à des personnes extérieures au service, par exemple la direction.
 
-## Modèle de sécurité et de cloisonnement
+Le détail des tables, des dix-huit pages, des compteurs et des droits d'accès figure dans [docs/architecture_et_securite.md](docs/architecture_et_securite.md). Trois guides s'adressent aux utilisateurs : [guide général](docs/guide_utilisateur_planning_grist.md), [mode d'emploi des agents](docs/tutoriel_agents_editeurs.md) et [mode d'emploi des encadrants](docs/tutoriel_gestionnaires_proprietaires.md).
 
-La sécurité repose sur les règles d'accès granulaires natives de Grist via les attributs utilisateurs `user.Agent` (relié à `Agents` sur `Email`, `Actif`, `Est_Encadrant`) et `user.LecteurExterne` (relié à `Lecteurs_Externes` sur `Email`, `Actif`). Aucune adresse courriel nominative n'est figée dans les formules ACL :
+## Droits d'accès en bref
 
-- Propriétaire technique (`user.Access == OWNER`) : seul habilité à modifier la structure du classeur (`-S` bloqué pour tout autre utilisateur) et à écrire ou remplacer l'archive portable dans `Ressources_Gestionnaires` (`+R+U+C+D`) ;
-- Encadrant actif (`user.Agent.Actif and user.Agent.Est_Encadrant`) : dispose du rôle Grist `Éditeur` et des pleins pouvoirs (`+R+U+C+D`) sur le pilotage, l'arbitrage, `Permanences_PAP`, `Lecteurs_Externes`, l'annuaire et les référentiels, ainsi que d'un accès en lecture seule (`+R-U-C-D`) sur `Ressources_Gestionnaires` pour télécharger l'archive portable Windows ;
-- Agent actif (`user.Agent.Actif`) : consulte le planning collectif et `Permanences_PAP` en lecture seule, lit les compteurs activés dans `Parametres_Synthese`, ne voit que ses propres déclarations dans `Demandes_Periodes` et ses propres compteurs dans `Synthese`, dépose ses congés/activités et propose ses changements de rythme ;
-- Lecteur externe actif (`user.LecteurExterne.Actif`, rôle Grist `Lecteur`, table `Lecteurs_Externes` vide par défaut) : consulte uniquement la vue anonymisée `Planning_HTML.Html_Direction` (absences agrégées en `ABS` / `1/2 ABS` avec affichage `PAP`), sans accès à `Vues_Agents_HTML`, `Planning`, `Demandes_Periodes`, `Synthese`, `Agents` ni `Ressources_Gestionnaires` ;
-- Compte extérieur ou inactif : accès totalement bloqué (`-R-U-C-D`).
+Quatre profils existent, définis par les règles d'accès natives de Grist : le propriétaire technique (modifie la structure et dépose l'archive d'export), l'encadrant (pilote et arbitre), l'agent (ne voit que ses propres saisies et compteurs, plus le planning collectif) et le lecteur externe (vue anonymisée seulement). Un compte inconnu ou inactif n'a aucun accès. Une sauvegarde des règles est enregistrée avant chaque application, avec une commande de restauration. Voir [docs/architecture_et_securite.md](docs/architecture_et_securite.md).
 
-Avant chaque application des règles, une sauvegarde JSON horodatée est enregistrée localement dans `sauvegardes_acl/` (ignoré par Git). En cas d'anomalie, la restauration s'effectue automatiquement ou manuellement via :
-
-```bash
-python3 configurer_droits_planning.py --restaurer sauvegardes_acl/<fichier.json>
-```
-
-## Installation et déploiement clé en main
+## Déploiement pour un service
 
 L'installation de Python et l'exécution du script de déploiement ne concernent **que la personne qui initialise le classeur une première fois**. Une fois le document créé dans Grist, aucun agent ni encadrant n'a besoin d'installer Python ou d'utiliser GitHub : tout le monde accède au planning directement depuis son navigateur web.
 
@@ -112,7 +97,7 @@ Ouvrez `config_local.py` avec le Bloc-notes (clic droit → *Ouvrir avec* → *B
 
 1. **Connexion et document cible** : renseignez `GRIST_API_URL`, `GRIST_API_KEY` et `DOC_ID` avec les trois valeurs relevées à l'étape 3 (vous pouvez aussi copier l'adresse complète du classeur dans `DOC_URL`). Tant que `DOC_ID` est renseigné, vous n'avez pas besoin de modifier `ORG_ID`, `WORKSPACE_NAME` ni `DOC_NAME`.
 2. **Identité du service et calendrier** : adaptez `SERVICE_NOM`, `SERVICE_SLUG`, `EMAIL_PLACEHOLDER`, `PLANNING_ANNEE` et `ZONE_VACANCES` (`"Zone A"`, `"Zone B"`, `"Zone C"` ou `""` pour ne pas afficher de vacances scolaires).
-3. **Sites et seuils d'effectifs** : laissez `SITES_SERVICE = []` pour un service mono-site, ou listez vos implantations avec leur seuil minimal ; ajustez `SEUIL_EFFECTIF_GLOBAL`, `SEUIL_PERMANENCE_WE` et `VALIDATION_CONGES_ACTIVE`.
+3. **Sites et seuils d'effectifs** : laissez `SITES_SERVICE = []` si le service tient sur un seul site, ou listez chaque site avec son seuil d'effectif minimal ; ajustez `SEUIL_EFFECTIF_GLOBAL`, `SEUIL_PERMANENCE_WE` et `VALIDATION_CONGES_ACTIVE`.
 4. **Équipe initiale et données de démonstration** : remplacez les fiches fictives de `AGENTS_INITIAUX` par les membres de votre équipe (en attribuant `"Est_Encadrant": True` à au moins un responsable), puis passez `INSERER_DONNEES_DEMO` à `False` si vous souhaitez démarrer sur un planning entièrement vierge.
 
 Enregistrez le fichier en encodage UTF-8 (c'est le format par défaut du Bloc-notes récent ; en cas de doute, passez par *Fichier* → *Enregistrer sous* et vérifiez *Encodage : UTF-8*). Ne partagez jamais et ne transmettez jamais votre fichier `config_local.py` : il contient votre clé API personnelle et reste ignoré par Git.
@@ -145,11 +130,15 @@ python deployer_planning.py
 
 Utilisez `py deployer_planning.py` (Windows) ou `python3 deployer_planning.py` (macOS ou Linux) selon la commande qui a fonctionné juste avant. Les six étapes `[1/6]` à `[6/6]` défilent en quelques secondes jusqu'au message `Déploiement terminé avec succès sur le document ...`.
 
-Le script est strictement idempotent : il crée les dix-sept tables, supprime `Table1`, calcule les onze jours fériés de l'année, importe les vacances scolaires (Zones A/B/C, complétables directement dans Grist pour toute année ultérieure), configure les formules réactives, déploie les dix-huit vues et la Fiche `Ressources_Gestionnaires` par résolution dynamique des noms et applique les règles ACL après sauvegarde. Vous pouvez le relancer sans risque en cas d'interruption ou après un ajustement de `config_local.py`.
+Le script peut être relancé sans risque, car il ne recrée que ce qui manque. Il crée les dix-sept tables, supprime `Table1`, calcule les onze jours fériés de l'année, importe les vacances scolaires (Zones A/B/C, complétables directement dans Grist pour toute année ultérieure), configure les formules réactives, déploie les dix-huit vues et la Fiche `Ressources_Gestionnaires` par résolution dynamique des noms et applique les règles ACL après sauvegarde. Relancez-le en cas d'interruption ou après un ajustement de `config_local.py`.
 
 #### Étape 6 : partager le document dans Grist
 
 Actualisez l'onglet de votre document dans Grist : les dix-huit pages apparaissent dans le menu de gauche. Partagez enfin le document avec les membres de votre équipe en leur attribuant le rôle `Éditeur` (les droits d'encadrement sont pilotés directement dans Grist via la case `Est_Encadrant` de la page « 👥 Gestion des agents », et les éventuels lecteurs externes via le rôle `Lecteur` associé à la table `Lecteurs_Externes`).
+
+#### Étape 7 : mettre l'outil d'export à disposition des encadrants (facultatif)
+
+Pour que les encadrants puissent exporter le planning vers Excel, déposez l'archive portable Windows dans le document, avec le compte `Propriétaire` : `python deployer_planning.py` ne la dépose pas. Les commandes de fabrication et de dépôt sont dans [docs/export_excel_portable.md](docs/export_excel_portable.md).
 
 ### En cas de blocage fréquent
 
@@ -160,27 +149,17 @@ Actualisez l'onglet de votre document dans Grist : les dix-huit pages apparaisse
 - **Erreur `401`, `403` ou accès refusé** : vérifiez que `GRIST_API_URL` se termine bien par `/api`, que `GRIST_API_KEY` a été copiée en entier sans espace avant ou après, et que votre compte Grist possède bien le rôle `Propriétaire` sur le document cible.
 - **Blocage proxy ou certificat SSL (`SSLError`, `ProxyError`) sur réseau d'entreprise** : certains réseaux professionnels filtrent les connexions Python sortantes. Demandez à votre support informatique les paramètres de proxy (`HTTPS_PROXY`) ou le certificat racine (`REQUESTS_CA_BUNDLE`), ou effectuez ce déploiement unique depuis un poste disposant d'un accès direct à votre instance Grist.
 
-## Export Excel et version portable Windows
+## Export Excel et archive portable Windows
 
-Un export bureautique complet (onglets linéaire annuel, trimestriel A3 imprimable et synthèse annuelle, prenant en compte la règle dynamique `Compte_Absent`, les seuils par demi-journée et les permanences `PAP`) s'exécute en ligne de commande :
+L'export produit un classeur Excel (vue annuelle, vue trimestrielle A3 imprimable, synthèse annuelle). Les encadrants l'obtiennent sans installer Python : ils téléchargent l'archive `Export_Planning_partage_portable.zip` depuis la page « 🛡️ Espace Encadrants » de Grist, l'extraient et lancent `Export_Planning_partage.exe`. Au premier lancement, la console demande l'adresse Grist, l'identifiant du document, l'année et la clé API personnelle.
+
+Le mainteneur du projet génère l'archive sous Windows avec `build_portable_windows.bat`, puis la dépose dans Grist avec `configurer_ressources_gestionnaires.py`. La procédure complète, pour l'utilisation comme pour la fabrication, est dans [docs/export_excel_portable.md](docs/export_excel_portable.md).
+
+Sur un poste équipé de Python, l'export se lance aussi directement :
 
 ```bash
 python3 export_planning_partage.py
 ```
-
-Pour diffuser un exécutable Windows autonome en mode console légère (< 10 Mo, sans Tkinter, sans Python ni droits administrateur sur les postes utilisateurs), utilisez le script de compilation PyInstaller en mode `--onedir` avec `truststore` (certificats TLS système Windows), délais réseau bornés (`20` s) et chiffrement local de la clé API via Windows DPAPI (avec option de non-mémorisation sur poste partagé) :
-
-```bat
-build_portable_windows.bat
-```
-
-L'archive `Export_Planning_partage_portable.zip` produite embarque automatiquement la notice [LISEZ-MOI.txt](LISEZ-MOI.txt) et reste sous le plafond serveur de 10 Mo pour un dépôt natif dans la Fiche « 📦 Outil d'export Excel portable (Windows) » de « 🛡️ Espace Encadrants » via :
-
-```bash
-python3 configurer_ressources_gestionnaires.py --zip Export_Planning_partage_portable.zip --version "1.0"
-```
-
-Une pièce jointe déjà publiée n'est jamais écrasée sans l'option explicite `--remplacer-pj`.
 
 ## Tests automatisés hors ligne
 
