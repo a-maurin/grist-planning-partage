@@ -679,6 +679,576 @@ html.append(f"{s_open}{js_code}{s_close}")
 return "".join(html)"""
 
 
+# 1 bis. Formule Planning partagé HTML lecture seule externe (Planning_HTML.Html_Direction)
+FORMULE_PLANNING_DIRECTION = """import json
+import datetime
+
+def escape_text(s):
+    if not s:
+        return ""
+    return str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+raw_agents = [a for a in Agents.lookupRecords(Actif=True) if getattr(a, "Code", "") != "TOUS" and a.Nom != "Tous les agents"]
+agents = [(a.Code, a.Nom, str(getattr(a, "Brigade", "") or "").strip(), int(getattr(a, "Ordre_Affichage", 0) or 0)) for a in raw_agents]
+enc_codes = {a.Code for a in raw_agents if bool(getattr(a, "Est_Encadrant", False))}
+hors_enc_codes = {a.Code for a in raw_agents if not bool(getattr(a, "Est_Encadrant", False))}
+agents.sort(key=lambda x: (x[3] if x[3] > 0 else 100, x[2], x[1].split()[-1]))
+agents = [(c, n, b) for c, n, b, _ in agents]
+
+def _norm_eff(s):
+    u = " ".join(str(s or "").strip().upper().split())
+    for a, b in (("É", "E"), ("È", "E"), ("Ê", "E"), ("Ë", "E"), ("À", "A"), ("Â", "A"), ("Î", "I"), ("Ï", "I"), ("Ô", "O"), ("Ù", "U"), ("Û", "U"), ("Ç", "C")):
+        u = u.replace(a, b)
+    return u
+
+_CONFIDENTIAL_FULL = {"MO", "CM", "CPAT", "ADOP", "ASA"}
+_CONFIDENTIAL_HALF = {"1/2 MO", "1/2 ASA", "1/2 CM", "1/2 CPAT", "1/2 ADOP"}
+
+def _mask_external_code(c):
+    if not c:
+        return ""
+    u = _norm_eff(c)
+    if u in _CONFIDENTIAL_FULL:
+        return "ABS"
+    if u in _CONFIDENTIAL_HALF:
+        return "1/2 ABS"
+    return c
+
+_eff_aliases = {
+    "FORMATION": "FORM",
+    "FORM": "FORMATION",
+    "REUNION DE SERVICE": "RS",
+    "RS": "REUNION DE SERVICE",
+}
+_eff_base_abs = set()
+try:
+    for c in Referentiel_Codes.lookupRecords(Compte_Absent=True):
+        if getattr(c, "Code", None):
+            _eff_base_abs.add(_norm_eff(c.Code))
+except Exception:
+    pass
+_eff_types_abs_ids = set()
+try:
+    for t in Types_Evenements.all:
+        if bool(getattr(t, "Compte_Absent", False)):
+            tid = getattr(t, "id", None)
+            if tid is not None:
+                _eff_types_abs_ids.add(tid)
+            nom_n = _norm_eff(getattr(t, "Nom", ""))
+            if nom_n:
+                _eff_base_abs.add(nom_n)
+                if nom_n in _eff_aliases:
+                    _eff_base_abs.add(_eff_aliases[nom_n])
+except Exception:
+    pass
+
+sites_uniques = sorted({b for _, _, b in agents if b})
+if len(sites_uniques) >= 2:
+    sites_nav_html = (
+        '<div class="btn-group">'
+        '<button class="btn-filter active" id="filter-all" data-filter="all">👥 Tout le service</button>'
+        + "".join(
+            f'<button class="btn-filter" data-filter="{escape_text(s)}">{escape_text(s)}</button>'
+            for s in sites_uniques
+        )
+        + '</div>'
+    )
+else:
+    sites_nav_html = ""
+
+rows = Planning.lookupRecords(sort_by="Date")
+annee_plan = rows[0].Date.year if (rows and rows[0].Date) else datetime.date.today().year
+mois_noms = ("Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre")
+month_opts_html = "".join(f'<option value="month-{annee_plan}-{i:02d}">{m}</option>' for i, m in enumerate(mois_noms, 1))
+all_events = Evenements_Collectifs.lookupRecords(sort_by="id")
+all_vacances = Vacances_Scolaires.lookupRecords(sort_by="Date_Debut")
+
+COLOR_MAP = {
+    "REPOS": "bc-repos",
+    "JF": "bc-jf",
+    "RH": "bc-rh",
+    "1/2 RH": "bc-rh",
+    "JOP": "bc-rh",
+    "1/2 JOP": "bc-rh",
+    "RC": "bc-rh",
+    "1/2 RC": "bc-rh",
+    "REC": "bc-rh",
+    "1/2 REC": "bc-rh",
+    "RJOP": "bc-rh",
+    "1/2 RJOP": "bc-rh",
+    "RHN": "bc-rh",
+    "1/2 RHN": "bc-rh",
+    "JSOL": "bc-rh",
+    "TT_FLOT": "bc-jt",
+    "1/2 TT_FLOT": "bc-jt",
+    "RS": "bc-rs",
+    "RCM": "bc-rs",
+    "ST": "bc-st",
+    "DT": "bc-st",
+    "JFT": "bc-st",
+    "ASIE": "bc-as",
+    "ASEN": "bc-as",
+    "CA": "bc-ca",
+    "1/2 CA": "bc-ca",
+    "CAEX": "bc-ca",
+    "1/2 CAEX": "bc-ca",
+    "CAMA": "bc-ca",
+    "1/2 CAMA": "bc-ca",
+    "FRAC": "bc-ca",
+    "1/2 FRAC": "bc-ca",
+    "CET": "bc-ca",
+    "RTT": "bc-ca",
+    "1/2 RTT": "bc-ca",
+    "FORM": "bc-fo",
+    "FORMATION": "bc-fo",
+    "ABS": "bc-abs",
+    "1/2 ABS": "bc-abs",
+    "TP": "bc-tp",
+    "1/2 TP": "bc-tp",
+}
+
+EVENT_COLORS_VIVID = {
+    "Vert": "background-color: #43A047; color: #FFFFFF; border: 1px solid #388E3C;",
+    "Bleu": "background-color: #1E88E5; color: #FFFFFF; border: 1px solid #1976D2;",
+    "Orange": "background-color: #FB8C00; color: #FFFFFF; border: 1px solid #F57C00;",
+    "Violet": "background-color: #8E24AA; color: #FFFFFF; border: 1px solid #7B1FA2;",
+    "Ardoise": "background-color: #546E7A; color: #FFFFFF; border: 1px solid #455A64;",
+    "Gris": "background-color: #78909C; color: #FFFFFF; border: 1px solid #607D8B;",
+    "Cyan": "background-color: #00ACC1; color: #FFFFFF; border: 1px solid #0097A7;",
+    "Rouge": "background-color: #E53935; color: #FFFFFF; border: 1px solid #D32F2F;",
+    "Jaune": "background-color: #FDD835; color: #000000; border: 1px solid #FBC02D;",
+}
+
+EVENT_COLOR_CLASSES = {
+    "Vert": "ev-vert",
+    "Bleu": "ev-bleu",
+    "Orange": "ev-orange",
+    "Violet": "ev-violet",
+    "Ardoise": "ev-ardoise",
+    "Gris": "ev-gris",
+    "Cyan": "ev-cyan",
+    "Rouge": "ev-rouge",
+    "Jaune": "ev-jaune",
+}
+
+DEFAULT_VIVID = "background-color: #78909C; color: #FFFFFF; border: 1px solid #607D8B;"
+DEFAULT_PASTEL_CLS = "ev-def"
+
+events_info_map = {}
+for ev in all_events:
+    nom_type = str(getattr(ev.Type_Evenement, "Nom", ev.Type_Evenement) or "").strip()
+    c_nom = getattr(ev.Type_Evenement, "Couleur", "") or ""
+    pastel_cls = EVENT_COLOR_CLASSES.get(c_nom, DEFAULT_PASTEL_CLS)
+    intitule = str(ev.Intitule or "").strip()
+    d_deb = ev.Date_Debut
+    d_fin = ev.Date_Fin or d_deb
+    for k in (intitule, nom_type):
+        if k:
+            events_info_map[k] = pastel_cls
+            events_info_map[k.upper()] = pastel_cls
+            if d_deb:
+                cur_d = d_deb
+                one_d = datetime.timedelta(days=1)
+                while cur_d <= d_fin:
+                    events_info_map[(cur_d, k)] = pastel_cls
+                    events_info_map[(cur_d, k.upper())] = pastel_cls
+                    cur_d += one_d
+
+try:
+    for te in Types_Evenements.lookupRecords():
+        t_nom = str(te.Nom or "").strip()
+        c_nom = getattr(te, "Couleur", "") or ""
+        pastel_cls = EVENT_COLOR_CLASSES.get(c_nom, DEFAULT_PASTEL_CLS)
+        if t_nom and t_nom not in events_info_map:
+            events_info_map[t_nom] = pastel_cls
+            events_info_map[t_nom.upper()] = pastel_cls
+except Exception:
+    pass
+
+badge_cache = {}
+def badge(c, is_full=False, dt_ctx=None):
+    if not c:
+        return ""
+    masked = _mask_external_code(c)
+    key = (masked, is_full, dt_ctx)
+    res = badge_cache.get(key)
+    if res is None:
+        u = str(masked).strip().upper()
+        ev_cls = None
+        if u not in ("ABS", "1/2 ABS"):
+            if dt_ctx:
+                ev_cls = events_info_map.get((dt_ctx, str(masked).strip())) or events_info_map.get((dt_ctx, u))
+            if not ev_cls:
+                ev_cls = events_info_map.get(str(masked).strip()) or events_info_map.get(u)
+        display_c = "TT" if u == "TT_FLOT" else ("1/2 TT" if u == "1/2 TT_FLOT" else str(masked))
+        cls_color = ev_cls if ev_cls else COLOR_MAP.get(u, "bc-df")
+        classes = ["b", "bf" if is_full else "bh", "bw" if len(display_c) > 6 else "bi", cls_color]
+        res = f'<span class="{" ".join(classes)}">{escape_text(display_c)}</span>'
+        badge_cache[key] = res
+    return res
+
+def badge_op(ev):
+    nom_type = str(getattr(ev.Type_Evenement, "Nom", ev.Type_Evenement) or "").strip()
+    c_nom = getattr(ev.Type_Evenement, "Couleur", "") or ""
+    style = EVENT_COLORS_VIVID.get(c_nom, DEFAULT_VIVID)
+    intitule = str(ev.Intitule or "").strip()
+    if intitule and nom_type and intitule.upper() != nom_type.upper():
+        base_label = f"{nom_type} : {intitule}"
+    else:
+        base_label = nom_type or intitule or "Autre"
+    creneau = str(ev.Creneau or "Journée entière").strip()
+    suffix = ""
+    if creneau == "Matin uniquement":
+        suffix = " [M]"
+    elif creneau == "Après-midi uniquement":
+        suffix = " [AM]"
+
+    cibles = "Tout le service" if (ev.Tout_Le_Service or (ev.Agents_Concernes and "Tout le service" in ev.Agents_Concernes)) else (", ".join(ev.Agents_Concernes or []) if ev.Agents_Concernes else "À préciser")
+    details = f"{base_label}\\nCréneau : {creneau}\\nAgents mobilisés : {cibles}"
+    label = base_label + suffix
+    return f'<span class="badge-op" style="{style}" title="{escape_text(details)}">{escape_text(label)}</span>'
+
+ev_spans = [(ev.Date_Debut, ev.Date_Fin or ev.Date_Debut, badge_op(ev)) for ev in all_events if ev.Date_Debut]
+vac_spans = [(v.Date_Debut, v.Date_Fin or v.Date_Debut, str(v.Libelle or "Vacances scolaires").strip(), str(getattr(v, "Zone", "") or "Vacances").strip()) for v in all_vacances if v.Date_Debut]
+
+today = TODAY()
+start_date = datetime.date(annee_plan, 1, 1)
+ref_date = start_date if (today is None or today <= start_date) else today
+
+html = []
+html.append(\"\"\"<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 11px; background: #fafbfc; color: #212529; }
+.planning-wrap { height: 100vh; display: flex; flex-direction: column; }
+.planning-nav { padding: 8px 12px; background: #ffffff; border-bottom: 1px solid #dee2e6; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; flex-wrap: wrap; gap: 8px; }
+.planning-title { font-size: 13px; font-weight: 700; color: #1c7ed6; }
+.planning-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn-group { display: inline-flex; border-radius: 4px; overflow: hidden; border: 1px solid #ced4da; }
+.btn-filter { background: #ffffff; color: #495057; border: none; padding: 5px 11px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; border-right: 1px solid #ced4da; }
+.btn-filter:last-child { border-right: none; }
+.btn-filter:hover { background: #f8f9fa; }
+.btn-filter.active { background: #1971c2; color: #ffffff; }
+.select-month { background: #ffffff; border: 1px solid #ced4da; border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 600; color: #495057; cursor: pointer; }
+.btn-today { background: #1971c2; color: #ffffff; border: none; border-radius: 4px; padding: 6px 14px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); transition: background 0.15s ease; }
+.btn-today:hover { background: #1864ab; }
+.planning-scroll { flex: 1; overflow: auto; position: relative; }
+.planning-table { border-collapse: separate; border-spacing: 0; width: max-content; background: #ffffff; }
+.planning-table th, .planning-table td { border-right: 1px solid #e9ecef; border-bottom: 1px solid #e9ecef; padding: 4px 6px; text-align: center; height: 78px; vertical-align: middle; }
+.planning-table thead tr th { position: sticky; top: 0; background: #212529; color: #ffffff; z-index: 20; font-weight: 600; font-size: 11px; white-space: nowrap; height: 32px; }
+.col-date { position: sticky; left: 0; background: #f8f9fa; z-index: 10; text-align: left !important; padding-left: 10px !important; white-space: nowrap; font-weight: 600; width: 130px; min-width: 130px; }
+.col-eff { position: sticky; left: 130px; background: #f8f9fa; z-index: 10; text-align: center; width: 75px; min-width: 75px; }
+.col-ops { position: sticky; left: 205px; background: #f8f9fa; z-index: 10; text-align: center; width: 140px; min-width: 140px; max-width: 150px; padding: 2px 4px !important; }
+.planning-table thead tr th.col-date { z-index: 30; left: 0; background: #000000; }
+.planning-table thead tr th.col-eff { z-index: 30; left: 130px; background: #000000; }
+.planning-table thead tr th.col-ops { z-index: 30; left: 205px; background: #000000; }
+.col-agent { width: 102px; min-width: 102px; max-width: 102px; box-sizing: border-box; }
+.planning-table thead tr th.col-agent { white-space: normal; line-height: 1.2; padding: 2px 4px; vertical-align: middle; }
+.row-we { background-color: #f8f9fa; color: #868e96; }
+.row-we .col-date, .row-we .col-eff, .row-we .col-ops { background-color: #f1f3f5; color: #495057; }
+.col-date-vacances { background-color: #f3f0ff !important; color: #5f3dc4 !important; }
+.row-work:hover .col-date-vacances { background-color: #ede7f6 !important; }
+.row-work:hover td { background-color: #f1f8ff; }
+.row-today { background-color: #e7f5ff !important; border-top: 3px solid #1971c2; border-bottom: 3px solid #1971c2; }
+.row-today td { border-bottom: 3px solid #1971c2 !important; font-weight: 600; }
+.row-today .col-date { background-color: #d0ebff !important; color: #1864ab; }
+.row-today .col-eff, .row-today .col-ops { background-color: #d0ebff !important; }
+.badge-today-pill { background: #1971c2; color: #ffffff; font-size: 9px; padding: 2px 6px; border-radius: 10px; margin-left: 6px; font-weight: 700; display: inline-block; vertical-align: middle; }
+.split-cell { display: flex; flex-direction: column; gap: 4px; justify-content: center; align-items: center; height: 100%; }
+.badge-alert { background: #ffe3e3; color: #c92a2a; border-radius: 4px; padding: 2px 5px; font-weight: 700; font-size: 11px; }
+.badge-ok { font-weight: 600; color: #2b8a3e; font-size: 12px; }
+.ops-stack { display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center; width: 100%; }
+.badge-op { display: -webkit-inline-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px; line-height: 1.15; max-width: 135px; white-space: normal; word-break: break-word; overflow: hidden; text-overflow: ellipsis; cursor: default; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+.col-hidden { display: none !important; }
+.b { border-radius: 3px; font-weight: 600; vertical-align: middle; }
+.bf { padding: 3px 6px; font-size: 12px; }
+.bh { padding: 2px 5px; font-size: 11px; }
+.bi { display: inline-block; }
+.bw { display: -webkit-inline-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; white-space: normal; word-break: break-word; line-height: 1.15; max-width: 90px; }
+.sm { color: #adb5bd; }
+.smo { color: #adb5bd; font-size: 10px; }
+.bc-jf { background-color: #d0ebff; color: #1864ab; }
+.bc-repos { background-color: #fff4e6; color: #d9480f; }
+.bc-rh { background-color: #ffe8cc; color: #c2410c; }
+.bc-jt { background-color: #c5f6fa; color: #0c8599; }
+.bc-rs { background-color: #e9ecef; color: #495057; }
+.bc-st { background-color: #d3f9d8; color: #2b8a3e; }
+.bc-as { background-color: #fff3bf; color: #f08c00; }
+.bc-ca { background-color: #f3d9fa; color: #862e9c; }
+.bc-bt { background-color: #e8eaf6; color: #283593; }
+.bc-fo { background-color: #e8eaf6; color: #283593; }
+.bc-abs { background-color: #e9ecef; color: #495057; }
+.bc-tp { background-color: #f1f5f9; color: #334155; }
+.bc-df { background-color: #f1f3f5; color: #212529; }
+.cell-pap { background-color: #e6fcf5 !important; box-shadow: inset 3px 0 0 #20c997; }
+.cell-pap-conflict { background-color: #fff3bf !important; box-shadow: inset 3px 0 0 #e67700; }
+.pap-tag { display: inline-block; font-size: 9px; font-weight: 700; color: #087f5b; background: #c3fae8; border: 1px solid #63e6be; border-radius: 3px; padding: 0 4px; margin-bottom: 2px; line-height: 1.3; }
+.pap-tag-conflict { display: inline-block; font-size: 9px; font-weight: 700; color: #b45309; background: #ffe8cc; border: 1px solid #fd7e14; border-radius: 3px; padding: 0 4px; margin-bottom: 2px; line-height: 1.3; }
+.ev-vert { background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+.ev-bleu { background-color: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+.ev-orange { background-color: #ffedd5; color: #9a3412; border: 1px solid #fed7aa; }
+.ev-violet { background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; }
+.ev-ardoise { background-color: #e2e8f0; color: #334155; border: 1px solid #cbd5e1; }
+.ev-gris { background-color: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.ev-cyan { background-color: #cffafe; color: #0e7490; border: 1px solid #a5f3fc; }
+.ev-rouge { background-color: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+.ev-jaune { background-color: #fef9c3; color: #854d0e; border: 1px solid #fef08a; }
+.ev-def { background-color: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+</style>
+<div class="planning-wrap">
+  <div class="planning-nav">
+    <div class="planning-title">📅 Planning partagé</div>
+    <div class="planning-controls">
+      {sites_nav_html}
+      <select class="select-month" id="select-month">
+        <option value="">🗓️ Aller au mois...</option>
+        {month_opts_html}
+      </select>
+      <button class="btn-today" id="btn-today">🎯 Revenir à aujourd'hui</button>
+    </div>
+  </div>
+  <div class="planning-scroll" id="scrollArea">
+    <table class="planning-table">
+      <thead>
+        <tr>
+          <th class="col-date">Date</th>
+          <th class="col-eff">Effectif</th>
+          <th class="col-ops">Opérations / Réunions</th>
+\"\"\")
+
+SITE_PALETTE = ["#339af0", "#51cf66", "#f59f00", "#845ef7", "#20c997", "#ff6b6b"]
+sites_uniques = sorted({str(a[2] or "").strip() for a in agents if str(a[2] or "").strip()})
+site_colors = {s: SITE_PALETTE[idx % len(SITE_PALETTE)] for idx, s in enumerate(sites_uniques)}
+
+for a in agents:
+    brig = str(a[2] or "").strip()
+    badge_html = ""
+    if brig and len(sites_uniques) >= 2:
+        badge_label = escape_text(brig[0].upper())
+        c_brig = site_colors.get(brig, "#64748b")
+        badge_html = f' <span style="font-size:9px; background:{c_brig}; color:#fff; padding:1px 3px; border-radius:2px;">{badge_label}</span>'
+    parts = a[1].split(" ", 1)
+    if len(parts) == 2:
+        nom_affiche = f'{parts[0]}<br><span style="white-space:nowrap;">{parts[1]}{badge_html}</span>'
+    else:
+        nom_affiche = f'<span style="white-space:nowrap;">{a[1]}{badge_html}</span>'
+    html.append(f'<th class="col-agent" data-brigade="{escape_text(brig)}" data-agent="{escape_text(a[1])}" data-agent-code="{escape_text(a[0])}">{nom_affiche}</th>')
+html.append("</tr></thead><tbody>")
+
+for idx, r in enumerate(rows):
+    dt = r.Date
+    js = str(r.Jour or "")
+    eff = r.Effectifs_Presents if r.Effectifs_Presents is not None else 0
+    alt = str(r.Alerte_effectifs or "")
+    is_ferie = bool(r.Est_Ferie)
+    ea = json.loads(r.Etat_Agents) if r.Etat_Agents else {}
+
+    is_we = js in ("Samedi", "Dimanche") or is_ferie
+    is_today = (dt == ref_date)
+
+    row_classes = ["row-we" if is_we else "row-work"]
+    if is_today:
+        row_classes.append("row-today")
+
+    iso_date = f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
+    attrs = [f'data-date="{iso_date}"']
+    if is_today:
+        attrs.append('id="target-today"')
+    else:
+        attrs.append(f'id="day-{iso_date}"')
+
+    if dt.day == 1:
+        attrs.append(f'data-month-target="month-{dt.year:04d}-{dt.month:02d}"')
+
+    html.append(f'<tr class="{" ".join(row_classes)}" {" ".join(attrs)}>')
+
+    vac_match = next((v_nom for d_deb, d_fin, v_nom, v_zone in vac_spans if d_deb <= dt <= d_fin), None)
+    col_date_classes = ["col-date"]
+    date_title_attr = ""
+    if vac_match:
+        date_title_attr = f' title="{escape_text(vac_match)} (Vacances)"'
+        if not is_we:
+            col_date_classes.append("col-date-vacances")
+
+    today_badge = '<span class="badge-today-pill">Aujourd\\'hui</span>' if is_today else ''
+    date_label = f"{js[:3]}. {dt.day:02d}/{dt.month:02d}{today_badge}"
+    html.append(f'<td class="{" ".join(col_date_classes)}"{date_title_attr}>{date_label}</td>')
+
+    day_abs_set = set(_eff_base_abs)
+    for ev in all_events:
+        d_deb = getattr(ev, "Date_Debut", None)
+        if not d_deb:
+            continue
+        d_fin = getattr(ev, "Date_Fin", None) or d_deb
+        if not (d_deb <= dt <= d_fin):
+            continue
+        te = getattr(ev, "Type_Evenement", None)
+        te_id = getattr(te, "id", te if isinstance(te, (int, str)) else None)
+        if bool(getattr(te, "Compte_Absent", False)) or (te_id is not None and te_id in _eff_types_abs_ids):
+            nom_te = getattr(te, "Nom", "") if hasattr(te, "Nom") else ""
+            for raw_lbl in (getattr(ev, "Intitule", ""), nom_te):
+                lbl_n = _norm_eff(raw_lbl)
+                if lbl_n:
+                    day_abs_set.add(lbl_n)
+                    if lbl_n in _eff_aliases:
+                        day_abs_set.add(_eff_aliases[lbl_n])
+    day_abs_half = day_abs_set | {f"1/2 {c}" for c in day_abs_set}
+    def _is_eff_abs(v):
+        if not v:
+            return False
+        u = _norm_eff(v)
+        if not u or u in ("CASE VIDE", "CASE VIDE (PRESENCE NORMALE)"):
+            return False
+        if u in day_abs_half:
+            return True
+        if "1/2" in u:
+            return " ".join(u.replace("1/2", "").split()) in day_abs_set
+        return False
+
+    enc_m = sum(1 for c in enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[0]))
+    enc_am = sum(1 for c in enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[1]))
+    ag_m = sum(1 for c in hors_enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[0]))
+    ag_am = sum(1 for c in hors_enc_codes if not _is_eff_abs((ea.get(c) or ["", ""])[1]))
+    enc_txt = f"{enc_m}" if enc_m == enc_am else f"{min(enc_m, enc_am)} (M:{enc_m} / AM:{enc_am})"
+    ag_txt = f"{ag_m}" if ag_m == ag_am else f"{min(ag_m, ag_am)} (M:{ag_m} / AM:{ag_am})"
+    eff_detail = f"Encadrants : {enc_txt} · Agents : {ag_txt}"
+
+    if alt:
+        eff_title = f"{alt} — {eff_detail}"
+        eff_html = f'<span class="badge-alert" title="{escape_text(eff_title)}">⚠️ {eff}</span>'
+    else:
+        eff_html = f'<span class="badge-ok" title="{escape_text(eff_detail)}">{eff}</span>'
+    html.append(f'<td class="col-eff">{eff_html}</td>')
+
+    b_list = [b_html for d_deb, d_fin, b_html in ev_spans if d_deb <= dt <= d_fin]
+    if b_list:
+        ops_html = f'<div class="ops-stack">{"".join(b_list)}</div>'
+    else:
+        ops_html = '<span class="smo">-</span>'
+    html.append(f'<td class="col-ops" data-ops="1" data-date="{iso_date}">{ops_html}</td>')
+
+    pap_codes = set()
+    try:
+        raw_pap = getattr(r, "Agents_PAP", "")
+        if raw_pap:
+            pap_codes = {str(x).strip() for x in json.loads(raw_pap) if x}
+    except Exception:
+        pap_codes = set()
+    if not pap_codes:
+        try:
+            for pr in Permanences_PAP.lookupRecords(Date=dt):
+                c_pap = str(getattr(pr, "Code_Agent", "") or "").strip()
+                if c_pap:
+                    pap_codes.add(c_pap)
+        except Exception:
+            pass
+
+    for a in agents:
+        brig = str(a[2] or "").strip()
+        slots = ea.get(a[0], ["", ""])
+        m = slots[0] if len(slots) > 0 and slots[0] else ""
+        am = slots[1] if len(slots) > 1 and slots[1] else ""
+
+        if not m and not am:
+            cell_content = ''
+        elif m == am:
+            cell_content = badge(m, is_full=True, dt_ctx=dt)
+        else:
+            b_m = badge(m, is_full=False, dt_ctx=dt) if m else '<span class="sm">-</span>'
+            b_am = badge(am, is_full=False, dt_ctx=dt) if am else '<span class="sm">-</span>'
+            cell_content = f'<div class="split-cell">{b_m}{b_am}</div>'
+
+        is_pap = a[0] in pap_codes
+        td_classes = ["col-agent"]
+        pap_attrs = ""
+        if is_pap:
+            is_pap_conflict = (
+                _is_eff_abs(m)
+                or _is_eff_abs(am)
+                or _norm_eff(m) in ("TT_FLOT", "1/2 TT_FLOT")
+                or _norm_eff(am) in ("TT_FLOT", "1/2 TT_FLOT")
+            )
+            if is_pap_conflict:
+                td_classes.append("cell-pap-conflict")
+                pap_attrs = ' data-pap="1" data-pap-conflict="1"'
+                pap_badge = '<div class="pap-tag-conflict" title="Conflit PAP : agent en télétravail ou absent">⚠ PAP / conflit</div>'
+            else:
+                td_classes.append("cell-pap")
+                pap_attrs = ' data-pap="1"'
+                pap_badge = '<div class="pap-tag" title="Prêt à partir (PAP)">PAP</div>'
+            cell_content = pap_badge + cell_content
+
+        html.append(f'<td class="{" ".join(td_classes)}" data-brigade="{brig}" data-date="{iso_date}" data-agent="{escape_text(a[1])}" data-agent-code="{escape_text(a[0])}"{pap_attrs}>{cell_content}</td>')
+
+    html.append('</tr>')
+
+html.append("</tbody></table></div></div>")
+
+s_open = chr(60) + "script" + chr(62)
+s_close = chr(60) + "/script" + chr(62)
+
+js_code = \"\"\"
+function doScroll(beh) {
+  var target = document.getElementById("target-today");
+  if (target) {
+    target.scrollIntoView({behavior: beh, block: "center"});
+  }
+}
+setTimeout(function() { doScroll("auto"); }, 150);
+setTimeout(function() { doScroll("auto"); }, 600);
+
+var bToday = document.getElementById("btn-today");
+if (bToday) {
+  bToday.addEventListener("click", function() { doScroll("smooth"); });
+}
+
+var sMonth = document.getElementById("select-month");
+if (sMonth) {
+  sMonth.addEventListener("change", function() {
+    var val = this.value;
+    if (val) {
+      var target = document.querySelector('[data-month-target="' + val + '"]');
+      if (target) {
+        target.scrollIntoView({behavior: "smooth", block: "start"});
+      }
+    }
+  });
+}
+
+function applyBrigadeFilter(brigade) {
+  var agentCols = document.querySelectorAll('.col-agent');
+  for (var i = 0; i < agentCols.length; i++) {
+    var el = agentCols[i];
+    if (brigade === 'all' || el.getAttribute('data-brigade') === brigade) {
+      el.classList.remove('col-hidden');
+    } else {
+      el.classList.add('col-hidden');
+    }
+  }
+  var buttons = document.querySelectorAll('.btn-filter');
+  for (var j = 0; j < buttons.length; j++) {
+    if (buttons[j].getAttribute('data-filter') === brigade) {
+      buttons[j].classList.add('active');
+    } else {
+      buttons[j].classList.remove('active');
+    }
+  }
+}
+
+var filterBtns = document.querySelectorAll('.btn-filter');
+for (var k = 0; k < filterBtns.length; k++) {
+  (function(btn) {
+    btn.addEventListener('click', function() {
+      applyBrigadeFilter(btn.getAttribute('data-filter') || 'all');
+    });
+  })(filterBtns[k]);
+}
+\"\"\"
+
+html.append(f"{s_open}{js_code}{s_close}")
+
+return "".join(html)"""
+
+
 # 2. Formule Semainier individuel HTML (centralisée dans widgets/formule_semainier.py)
 try:
     from widgets.formule_semainier import FORMULE_SEMAINIER_HTML

@@ -503,22 +503,24 @@ def configurer_page_aide_legende(api_url=None, headers=None):
     r_tbls = requests.get(f"{api_url}/docs/{DOC_ID}/tables/_grist_Tables/records", headers=headers)
     r_tbls.raise_for_status()
     tables_by_name = {t["fields"].get("tableId"): t["id"] for t in r_tbls.json().get("records", [])}
-    table_ref_ph = tables_by_name.get("Planning_HTML", 10)
+    table_cible = "Vues_Agents_HTML" if "Vues_Agents_HTML" in tables_by_name else "Planning_HTML"
+    table_ref_ph = tables_by_name.get(table_cible, 10)
 
-    r_cols = requests.get(f"{api_url}/docs/{DOC_ID}/tables/Planning_HTML/columns", headers=headers)
+    r_cols = requests.get(f"{api_url}/docs/{DOC_ID}/tables/{table_cible}/columns", headers=headers)
     r_cols.raise_for_status()
     cols = r_cols.json().get("columns", [])
     existing_col = next(
         (
             c["id"]
             for c in cols
-            if c["id"] in ("Aide_Legende_HTML", "Aide_et_legende_HTML_")
+            if c["id"] in ("Aide_et_legende_HTML_", "Aide_Legende_HTML")
             or c.get("fields", {}).get("label") == "Aide et légende (HTML)"
         ),
         None,
     )
-    target_col = existing_col or "Aide_Legende_HTML"
+    target_col = existing_col or "Aide_et_legende_HTML_"
     col_fields = {
+        "untieColIdFromLabel": True,
         "label": "Aide et légende (HTML)",
         "type": "Text",
         "isFormula": True,
@@ -526,13 +528,13 @@ def configurer_page_aide_legende(api_url=None, headers=None):
     }
     if existing_col:
         r_col = requests.patch(
-            f"{api_url}/docs/{DOC_ID}/tables/Planning_HTML/columns",
+            f"{api_url}/docs/{DOC_ID}/tables/{table_cible}/columns",
             headers=headers,
             json={"columns": [{"id": target_col, "fields": col_fields}]},
         )
     else:
         r_col = requests.post(
-            f"{api_url}/docs/{DOC_ID}/tables/Planning_HTML/columns",
+            f"{api_url}/docs/{DOC_ID}/tables/{table_cible}/columns",
             headers=headers,
             json={"columns": [{"id": target_col, "fields": col_fields}]},
         )

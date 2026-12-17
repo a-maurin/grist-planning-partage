@@ -92,6 +92,11 @@ html, body {
   color: #92400e;
   border-color: #fde68a;
 }
+.pi-user-badge.is-readonly {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
 .pi-controls {
   display: flex;
   align-items: center;
@@ -1665,19 +1670,37 @@ __COMMON_JS_HELPERS__
     return "Missions et terrain";
   }
 
+  function isReadOnlyViewer() {
+    return !agentCtx.isManager && !agentCtx.connectedAgent;
+  }
+
+  function extractPlanningHtml(rec) {
+    if (!rec || typeof rec !== "object") return "";
+    if (typeof rec.Html === "string" && rec.Html.trim()) return rec.Html;
+    if (typeof rec.Html_Direction === "string" && rec.Html_Direction.trim()) return rec.Html_Direction;
+    return "";
+  }
+
   function updateContextBadge() {
     if (!userContextBadge) return;
+    const readOnly = isReadOnlyViewer();
+    if (btnOpenDrawer) {
+      btnOpenDrawer.classList.toggle("hidden", readOnly);
+    }
     if (agentCtx.isManager) {
       userContextBadge.textContent = agentCtx.connectedAgent
         ? ("Gestionnaire : " + agentCtx.connectedAgent)
         : "Mode gestionnaire";
       userContextBadge.classList.add("is-manager");
+      userContextBadge.classList.remove("is-readonly");
     } else if (agentCtx.connectedAgent) {
       userContextBadge.textContent = agentCtx.connectedAgent;
       userContextBadge.classList.remove("is-manager");
+      userContextBadge.classList.remove("is-readonly");
     } else {
-      userContextBadge.textContent = "Consultation";
+      userContextBadge.textContent = "Lecture seule (Lecteur externe)";
       userContextBadge.classList.remove("is-manager");
+      userContextBadge.classList.add("is-readonly");
     }
   }
 
@@ -2327,13 +2350,14 @@ __COMMON_JS_HELPERS__
   }
 
   function decorateEditableCells() {
+    const readOnly = isReadOnlyViewer();
     const headers = planningMount.querySelectorAll("th.col-agent[data-agent]");
     for (const th of headers) {
-      th.classList.toggle("col-self-header", Boolean(agentCtx.connectedAgent && th.dataset.agent === agentCtx.connectedAgent));
+      th.classList.toggle("col-self-header", !readOnly && Boolean(agentCtx.connectedAgent && th.dataset.agent === agentCtx.connectedAgent));
     }
     const cells = planningMount.querySelectorAll("td.col-agent[data-agent]");
     for (const td of cells) {
-      const editable = Boolean(
+      const editable = !readOnly && Boolean(
         agentCtx.isManager
         || (agentCtx.connectedAgent && td.dataset.agent === agentCtx.connectedAgent)
       );
@@ -2341,13 +2365,14 @@ __COMMON_JS_HELPERS__
     }
     const opsCells = planningMount.querySelectorAll("td.col-ops[data-ops]");
     for (const td of opsCells) {
-      td.classList.toggle("cell-ops-editable", Boolean(agentCtx.isManager));
+      td.classList.toggle("cell-ops-editable", !readOnly && Boolean(agentCtx.isManager));
     }
     refreshGridSelectionHighlight();
   }
 
   function renderPendingBadges() {
     planningMount.querySelectorAll(".pi-pending-wrap").forEach((el) => el.remove());
+    if (isReadOnlyViewer()) return;
     const cellMap = new Map();
     planningMount.querySelectorAll("td.col-agent[data-date][data-agent]").forEach((td) => {
       cellMap.set(td.dataset.date + "|" + td.dataset.agent, td);
@@ -3480,6 +3505,7 @@ __COMMON_JS_HELPERS__
   }
 
   function openDrawerForCell(td) {
+    if (isReadOnlyViewer()) return;
     const isoDate = td.dataset.date || "";
     const agentName = td.dataset.agent || "";
     setDrawerMode("agent");
@@ -3518,7 +3544,7 @@ __COMMON_JS_HELPERS__
   }
 
   function openDrawerForOpsCell(td) {
-    if (!agentCtx.isManager) return;
+    if (isReadOnlyViewer() || !agentCtx.isManager) return;
     const isoDate = td.dataset.date || "";
     setDrawerMode("event");
     cancelEditEvent();
@@ -3550,6 +3576,7 @@ __COMMON_JS_HELPERS__
   }
 
   function openDrawerGeneric() {
+    if (isReadOnlyViewer()) return;
     setDrawerMode("agent");
     cancelEditDemand();
     closePresenceExcepPanel();
@@ -3733,8 +3760,9 @@ __COMMON_JS_HELPERS__
     try {
       const rawPlan = await grist.docApi.fetchTable("Planning_HTML");
       const rows = tableToRows(rawPlan);
-      if (rows.length > 0 && rows[0].Html && rows[0].Html !== lastRawHtml) {
-        mountPlanningHtml(rows[0].Html);
+      const html = rows.length > 0 ? extractPlanningHtml(rows[0]) : "";
+      if (html && html !== lastRawHtml) {
+        mountPlanningHtml(html);
       }
     } catch (e) {
       // Ignorer si indisponible
@@ -4278,6 +4306,10 @@ __COMMON_JS_HELPERS__
   }
 
   btnRefresh.addEventListener("click", async () => {
+    if (isReadOnlyViewer()) {
+      await refreshPlanningTable();
+      return;
+    }
     await Promise.all([refreshDemandsCache(), refreshEventsCache(), refreshPlanningTable()]);
   });
 
@@ -4299,6 +4331,7 @@ __COMMON_JS_HELPERS__
   });
 
   planningMount.addEventListener("click", (ev) => {
+    if (isReadOnlyViewer()) return;
     const sel = window.getSelection ? String(window.getSelection() || "") : "";
     if (!ev.shiftKey && !pickingRangeEnd && sel.trim().length > 0) return;
     const tdAgent = ev.target.closest("td.col-agent.cell-editable");
@@ -5261,26 +5294,34 @@ __COMMON_JS_HELPERS__
 
   grist.onRecords((records) => {
     if (!Array.isArray(records) || records.length === 0) return;
-    const html = records[0] && records[0].Html;
-    if (typeof html === "string" && html !== lastRawHtml) {
+    const html = extractPlanningHtml(records[0]);
+    if (html && html !== lastRawHtml) {
       mountPlanningHtml(html);
-      refreshDemandsCache();
-      refreshEventsCache();
-      refreshPapCache();
+      if (!isReadOnlyViewer()) {
+        refreshDemandsCache();
+        refreshEventsCache();
+        refreshPapCache();
+      }
     }
   });
 
   (async function init() {
     const [ctx, feries, loadedTypes, loadedEvTypes, rawDem, rawEv, rawPap, rawPlan] = await Promise.all([
-      loadAgentContext(CFG.fallbackAgents),
-      loadFeries2027(),
-      refreshTypesSelect(activiteSelect, "-- Sélectionnez une activité --", false, false),
-      refreshTypesSelect(evTypeSelect, "-- Sélectionnez un type --", true, false),
+      loadAgentContext(CFG.fallbackAgents).catch(() => ({
+        activeAgents: (CFG.fallbackAgents || []).slice(),
+        connectedAgent: null,
+        isManager: false,
+        agentRows: [],
+        validationCongesActive: true,
+      })),
+      loadFeries2027().catch(() => new Map()),
+      refreshTypesSelect(activiteSelect, "-- Sélectionnez une activité --", false, false).catch(() => null),
+      refreshTypesSelect(evTypeSelect, "-- Sélectionnez un type --", true, false).catch(() => null),
       grist.docApi.fetchTable("Demandes_Periodes").catch(() => null),
       grist.docApi.fetchTable("Evenements_Collectifs").catch(() => null),
       grist.docApi.fetchTable("Permanences_PAP").catch(() => null),
       grist.docApi.fetchTable("Planning_HTML").catch(() => null),
-      loadPlanningYear(),
+      loadPlanningYear().catch(() => null),
     ]);
     agentCtx = ctx;
     feriesMap = feries;
@@ -5312,8 +5353,9 @@ __COMMON_JS_HELPERS__
 
     if (rawPlan) {
       const planRows = tableToRows(rawPlan);
-      if (planRows.length > 0 && planRows[0].Html && planRows[0].Html !== lastRawHtml) {
-        mountPlanningHtml(planRows[0].Html);
+      const initialHtml = planRows.length > 0 ? extractPlanningHtml(planRows[0]) : "";
+      if (initialHtml && initialHtml !== lastRawHtml) {
+        mountPlanningHtml(initialHtml);
       }
     }
     decorateEditableCells();

@@ -51,6 +51,8 @@ TABLES_BRUTES_A_MASQUER = frozenset({
     "Jours_Feries",
     "Vacances_Scolaires",
     "Planning_HTML",
+    "Vues_Agents_HTML",
+    "Lecteurs_Externes",
     "Permanences_PAP",
 })
 
@@ -99,8 +101,76 @@ def _lire_table(api_url, headers, doc_id, table_id):
     return r.json().get("records", [])
 
 
+def assurer_tables_lecture_externe(api_url, headers, doc_id):
+    """Crée de façon idempotente Lecteurs_Externes (vide par défaut) et Vues_Agents_HTML (1 ligne) via REST."""
+    r_tbls = requests.get(f"{api_url}/docs/{doc_id}/tables", headers=headers, timeout=REQUEST_TIMEOUT)
+    verifier_reponse_grist(r_tbls, "liste tables (lecture externe)")
+    existantes = {t["id"] for t in r_tbls.json().get("tables", [])}
+
+    tables_a_creer = []
+    if "Lecteurs_Externes" not in existantes:
+        tables_a_creer.append({
+            "id": "Lecteurs_Externes",
+            "columns": [
+                {"id": "Email", "fields": {"label": "Email", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Nom", "fields": {"label": "Nom", "type": "Text", "untieColIdFromLabel": True}},
+                {
+                    "id": "Actif",
+                    "fields": {
+                        "label": "Actif",
+                        "type": "Bool",
+                        "untieColIdFromLabel": True,
+                        "widgetOptions": json.dumps({"widget": "CheckBox"}),
+                    },
+                },
+            ],
+        })
+    if "Vues_Agents_HTML" not in existantes:
+        tables_a_creer.append({
+            "id": "Vues_Agents_HTML",
+            "columns": [
+                {"id": "Cle", "fields": {"label": "Clé", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Situation_du_jour_HTML_unifie_", "fields": {"label": "Situation du jour (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Aide_et_legende_HTML_", "fields": {"label": "Aide et légende (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+            ],
+        })
+
+    if tables_a_creer:
+        r_create = requests.post(
+            f"{api_url}/docs/{doc_id}/tables",
+            headers=headers,
+            json={"tables": tables_a_creer},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_create, "création tables techniques lecture externe")
+
+    # Initialiser exactement 1 ligne témoin dans Vues_Agents_HTML (Lecteurs_Externes reste vide par défaut)
+    recs_vues = _lire_table(api_url, headers, doc_id, "Vues_Agents_HTML")
+    if not recs_vues:
+        r_cols = requests.get(
+            f"{api_url}/docs/{doc_id}/tables/Vues_Agents_HTML/columns",
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_cols, "lecture colonnes Vues_Agents_HTML")
+        formula_cols = {
+            c["id"] for c in r_cols.json().get("columns", [])
+            if c.get("fields", {}).get("isFormula") is True
+        }
+        fields_init = {k: v for k, v in {"Cle": "vues_agents"}.items() if k not in formula_cols}
+        r_ins = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/Vues_Agents_HTML/records",
+            headers=headers,
+            json={"records": [{"fields": fields_init}]},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_ins, "initialisation ligne Vues_Agents_HTML")
+
+    nettoyer_pages_tables_brutes(api_url, headers, doc_id)
+
+
 def maj_colonnes_formules_rest(api_url, headers, doc_id, table_id, colonnes_formules):
-    """Met à jour les colonnes formules d'une table via PATCH /columns uniquement si modifiées (sans /apply)."""
+    """Crée ou met à jour les colonnes formules d'une table via REST /columns uniquement si modifiées (sans /apply)."""
     r_cols = requests.get(
         f"{api_url}/docs/{doc_id}/tables/{table_id}/columns",
         headers=headers,
@@ -109,12 +179,38 @@ def maj_colonnes_formules_rest(api_url, headers, doc_id, table_id, colonnes_form
     verifier_reponse_grist(r_cols, f"lecture colonnes {table_id}")
     existantes = {c["id"]: c.get("fields", {}) for c in r_cols.json().get("columns", [])}
 
+    a_creer = []
     a_patcher = []
-    for col_id, formula in colonnes_formules:
-        cur = existantes.get(col_id, {})
+    for item in colonnes_formules:
+        if len(item) == 3:
+            col_id, formula, label = item
+        else:
+            col_id, formula = item
+            label = None
+        if col_id not in existantes:
+            fields = {"type": "Text", "isFormula": True, "formula": formula}
+            if label:
+                fields["label"] = label
+                fields["untieColIdFromLabel"] = True
+            a_creer.append({"id": col_id, "fields": fields})
+            continue
+        cur = existantes[col_id]
         if cur.get("isFormula") is True and cur.get("formula") == formula:
             continue
-        a_patcher.append({"id": col_id, "fields": {"isFormula": True, "formula": formula}})
+        fields = {"isFormula": True, "formula": formula}
+        if label:
+            fields["label"] = label
+            fields["untieColIdFromLabel"] = True
+        a_patcher.append({"id": col_id, "fields": fields})
+
+    if a_creer:
+        r_post = requests.post(
+            f"{api_url}/docs/{doc_id}/tables/{table_id}/columns",
+            headers=headers,
+            json={"columns": a_creer},
+            timeout=REQUEST_TIMEOUT,
+        )
+        verifier_reponse_grist(r_post, f"POST colonnes {table_id}")
 
     if a_patcher:
         r_patch = requests.patch(
@@ -124,7 +220,7 @@ def maj_colonnes_formules_rest(api_url, headers, doc_id, table_id, colonnes_form
             timeout=REQUEST_TIMEOUT,
         )
         verifier_reponse_grist(r_patch, f"PATCH colonnes {table_id}")
-    return len(a_patcher)
+    return len(a_creer) + len(a_patcher)
 
 
 def resoudre_tables_et_colonnes(api_url, headers, doc_id):
@@ -260,6 +356,7 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
 
     if sec:
         sec_id = sec["id"]
+        ancien_table_ref = sec["fields"].get("tableRef")
         r_u = requests.patch(
             f"{api_url}/docs/{doc_id}/tables/_grist_Views_section/records",
             headers=headers,
@@ -267,6 +364,25 @@ def assurer_section(api_url, headers, doc_id, view_id, table_ref, parent_key, ti
             timeout=REQUEST_TIMEOUT,
         )
         verifier_reponse_grist(r_u, f"maj section {titre}")
+        if ancien_table_ref and ancien_table_ref != table_ref:
+            # Nettoyage des champs orphelins rattachés à l'ancienne table (ex. Planning_HTML -> Vues_Agents_HTML)
+            all_fields = _lire_table(api_url, headers, doc_id, "_grist_Views_section_field")
+            cols_table = {
+                c["id"] for c in _lire_table(api_url, headers, doc_id, "_grist_Tables_column")
+                if c["fields"].get("parentId") == table_ref
+            }
+            orphelins = [
+                f["id"] for f in all_fields
+                if f["fields"].get("parentId") == sec_id and f["fields"].get("colRef") not in cols_table
+            ]
+            if orphelins:
+                r_del_f = requests.post(
+                    f"{api_url}/docs/{doc_id}/tables/_grist_Views_section_field/data/delete",
+                    headers=headers,
+                    json=orphelins,
+                    timeout=REQUEST_TIMEOUT,
+                )
+                verifier_reponse_grist(r_del_f, f"nettoyage champs orphelins section {titre}")
         return sec_id
 
     r_s = requests.post(
@@ -310,9 +426,16 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    # 1. Mise à jour des colonnes HTML de Planning_HTML et Agents via REST /columns (sans /apply)
+    # 0. Garantir la présence des tables techniques Lecteurs_Externes (vide) et Vues_Agents_HTML (1 ligne)
+    assurer_tables_lecture_externe(api_url, headers, doc_id)
+
+    # 1. Mise à jour des colonnes HTML de Planning_HTML, Vues_Agents_HTML et Agents via REST /columns (sans /apply)
     formule_planning = _resoudre_contenu_widget(
         "widgets.formule_infobulles", "FORMULE_PLANNING_COLLECTIF",
+        lambda: f'return "<div>Planning partagé {SERVICE_NOM} {annee}</div>"',
+    )
+    formule_planning_direction = _resoudre_contenu_widget(
+        "widgets.formule_infobulles", "FORMULE_PLANNING_DIRECTION",
         lambda: f'return "<div>Planning partagé {SERVICE_NOM} {annee}</div>"',
     )
     formule_situation = _resoudre_contenu_widget(
@@ -334,9 +457,18 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
         doc_id,
         "Planning_HTML",
         [
-            ("Html", formule_planning),
-            ("Situation_du_jour_HTML_unifie_", formule_situation),
-            ("Aide_et_legende_HTML_", formule_aide),
+            ("Html", formule_planning, "Planning (HTML)"),
+            ("Html_Direction", formule_planning_direction, "Planning lecture seule (HTML)"),
+        ],
+    )
+    maj_colonnes_formules_rest(
+        api_url,
+        headers,
+        doc_id,
+        "Vues_Agents_HTML",
+        [
+            ("Situation_du_jour_HTML_unifie_", formule_situation, "Situation du jour (HTML)"),
+            ("Aide_et_legende_HTML_", formule_aide, "Aide et légende (HTML)"),
         ],
     )
     maj_colonnes_formules_rest(
@@ -349,6 +481,7 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
 
     tables_ref, cols_ref = resoudre_tables_et_colonnes(api_url, headers, doc_id)
     t_plan_html = tables_ref["Planning_HTML"]
+    t_vues_agents = tables_ref["Vues_Agents_HTML"]
     t_agents = tables_ref["Agents"]
     t_demandes = tables_ref["Demandes_Periodes"]
     t_synthese = tables_ref[TABLE_SYNTHESE]
@@ -381,11 +514,11 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
 
     resultats = {}
 
-    # Page 1 : Situation du jour
+    # Page 1 : Situation du jour (adossée à Vues_Agents_HTML pour isoler Planning_HTML)
     v_sit = assurer_vue_et_page(api_url, headers, doc_id, VUE_SITUATION, page_pos=1.0, indentation=0)
     s_sit = assurer_section(
-        api_url, headers, doc_id, v_sit, t_plan_html, "custom", VUE_SITUATION,
-        options=construire_options_renderhtml(cols_ref[("Planning_HTML", "Situation_du_jour_HTML_unifie_")]),
+        api_url, headers, doc_id, v_sit, t_vues_agents, "custom", VUE_SITUATION,
+        options=construire_options_renderhtml(cols_ref[("Vues_Agents_HTML", "Situation_du_jour_HTML_unifie_")]),
     )
     appliquer_layout_vue(api_url, headers, doc_id, v_sit, {"children": [{"size": 100, "leaf": s_sit}], "collapsed": []})
     resultats[VUE_SITUATION] = {"view_id": v_sit, "section_ids": [s_sit]}
@@ -443,11 +576,11 @@ def configurer_vues_agents(api_url=None, headers=None, doc_id=DOC_ID, annee=PLAN
     appliquer_layout_vue(api_url, headers, doc_id, v_masyn, {"children": [{"size": 100, "leaf": s_masyn}], "collapsed": []})
     resultats[VUE_MA_SYNTHESE] = {"view_id": v_masyn, "section_ids": [s_masyn]}
 
-    # Page 7 : Aide et légende
+    # Page 7 : Aide et légende (adossée à Vues_Agents_HTML pour isoler Planning_HTML)
     v_aide = assurer_vue_et_page(api_url, headers, doc_id, VUE_AIDE, page_pos=4.0, indentation=0)
     s_aide = assurer_section(
-        api_url, headers, doc_id, v_aide, t_plan_html, "custom", VUE_AIDE,
-        options=construire_options_renderhtml(cols_ref[("Planning_HTML", "Aide_et_legende_HTML_")]),
+        api_url, headers, doc_id, v_aide, t_vues_agents, "custom", VUE_AIDE,
+        options=construire_options_renderhtml(cols_ref[("Vues_Agents_HTML", "Aide_et_legende_HTML_")]),
     )
     appliquer_layout_vue(api_url, headers, doc_id, v_aide, {"children": [{"size": 100, "leaf": s_aide}], "collapsed": []})
     resultats[VUE_AIDE] = {"view_id": v_aide, "section_ids": [s_aide]}

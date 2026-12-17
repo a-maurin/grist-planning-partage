@@ -1282,7 +1282,7 @@ async function loadReferentielUiJson() {
       try {
         const raw = await grist.docApi.fetchTable("Planning_HTML");
         const rows = tableToRows(raw);
-        if (rows.length > 0 && rows[0].Referentiel_UI_JSON) {
+        if (rows.length > 0 && typeof rows[0].Referentiel_UI_JSON === "string" && rows[0].Referentiel_UI_JSON) {
           const parsed = JSON.parse(rows[0].Referentiel_UI_JSON);
           if (parsed && typeof parsed === "object") return parsed;
         }

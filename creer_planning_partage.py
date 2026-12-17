@@ -53,6 +53,8 @@ TABLES_METIER = (
     "Jours_Feries",
     "Vacances_Scolaires",
     "Planning_HTML",
+    "Vues_Agents_HTML",
+    "Lecteurs_Externes",
     "Acces_Gestionnaires",
     "Parametres_Synthese",
     "Permanences_PAP",
@@ -579,11 +581,34 @@ def _definitions_tables_initiales():
         {
             "id": "Planning_HTML",
             "columns": [
-                {"id": "Titre", "fields": {"label": "Titre", "type": "Text"}},
-                {"id": "Html", "fields": {"label": "Planning (HTML)", "type": "Text"}},
-                {"id": "Situation_du_jour_HTML_unifie_", "fields": {"label": "Situation du jour (HTML)", "type": "Text"}},
-                {"id": "Referentiel_UI_JSON", "fields": {"label": "Référentiel UI (JSON)", "type": "Text"}},
-                {"id": "Aide_et_legende_HTML_", "fields": {"label": "Aide et légende (HTML)", "type": "Text"}},
+                {"id": "Titre", "fields": {"label": "Titre", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Html", "fields": {"label": "Planning (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Html_Direction", "fields": {"label": "Planning lecture seule (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Referentiel_UI_JSON", "fields": {"label": "Référentiel UI (JSON)", "type": "Text", "untieColIdFromLabel": True}},
+            ],
+        },
+        {
+            "id": "Vues_Agents_HTML",
+            "columns": [
+                {"id": "Cle", "fields": {"label": "Clé", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Situation_du_jour_HTML_unifie_", "fields": {"label": "Situation du jour (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Aide_et_legende_HTML_", "fields": {"label": "Aide et légende (HTML)", "type": "Text", "untieColIdFromLabel": True}},
+            ],
+        },
+        {
+            "id": "Lecteurs_Externes",
+            "columns": [
+                {"id": "Email", "fields": {"label": "Email", "type": "Text", "untieColIdFromLabel": True}},
+                {"id": "Nom", "fields": {"label": "Nom", "type": "Text", "untieColIdFromLabel": True}},
+                {
+                    "id": "Actif",
+                    "fields": {
+                        "label": "Actif",
+                        "type": "Bool",
+                        "untieColIdFromLabel": True,
+                        "widgetOptions": json.dumps({"widget": "CheckBox"}),
+                    },
+                },
             ],
         },
         {
@@ -876,11 +901,16 @@ def peupler_donnees_initiales(
         [{"Date": ts} for ts in generer_dates_annee(annee) if ts not in dates_existantes],
     )
 
-    # 7. Lignes témoins Planning_HTML et Acces_Gestionnaires
+    # 7. Lignes témoins Planning_HTML, Vues_Agents_HTML et Acces_Gestionnaires (Lecteurs_Externes reste vide par défaut)
     if not _lire_enregistrements(api_url, headers, doc_id, "Planning_HTML"):
         _ajouter_enregistrements(
             api_url, headers, doc_id, "Planning_HTML",
             [{"Titre": f"Planning partagé {annee}"}],
+        )
+    if not _lire_enregistrements(api_url, headers, doc_id, "Vues_Agents_HTML"):
+        _ajouter_enregistrements(
+            api_url, headers, doc_id, "Vues_Agents_HTML",
+            [{"Cle": "vues_agents"}],
         )
     if not _lire_enregistrements(api_url, headers, doc_id, "Acces_Gestionnaires"):
         _ajouter_enregistrements(

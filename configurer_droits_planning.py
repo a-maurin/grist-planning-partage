@@ -38,9 +38,16 @@ USER_ATTR_AGENT = json.dumps({
     "lookupColId": "Email",
     "charId": "Email",
 })
+USER_ATTR_LECTEUR_EXTERNE = json.dumps({
+    "name": "LecteurExterne",
+    "tableId": "Lecteurs_Externes",
+    "lookupColId": "Email",
+    "charId": "Email",
+})
 
 EST_GESTIONNAIRE = "user.Access == OWNER or (user.Agent and user.Agent.Actif and user.Agent.Est_Encadrant)"
 EST_AGENT_ACTIF = "user.Agent and user.Agent.Actif"
+EST_LECTEUR_EXTERNE = "user.LecteurExterne and user.LecteurExterne.Actif"
 EST_NON_GESTIONNAIRE = "user.Access != OWNER and not (user.Agent and user.Agent.Actif and user.Agent.Est_Encadrant)"
 PROPRE_DEMANDE = "user.Agent and user.Agent.Actif and (rec.Courriel_agent == user.Email or rec.Agent == user.Agent.Nom)"
 PROPRE_AGENT = "user.Agent and user.Agent.Actif and (rec.Email == user.Email or rec.Nom == user.Agent.Nom)"
@@ -57,7 +64,11 @@ RESSOURCES_ACL = [
     {"tableId": "Demandes_Periodes", "colIds": "Derniere_modification"},
     {"tableId": "Demandes_Periodes", "colIds": "*"},
     {"tableId": TABLE_PLANNING, "colIds": "*"},
+    {"tableId": "Planning_HTML", "colIds": "Html_Direction"},
+    {"tableId": "Planning_HTML", "colIds": "Html,Referentiel_UI_JSON"},
     {"tableId": "Planning_HTML", "colIds": "*"},
+    {"tableId": "Vues_Agents_HTML", "colIds": "*"},
+    {"tableId": "Lecteurs_Externes", "colIds": "*"},
     {"tableId": "Agents", "colIds": COLS_DEMANDE_RYTHME},
     {"tableId": "Agents", "colIds": "Statut_Validation_Rythme"},
     {"tableId": "Agents", "colIds": COLS_RYTHME_ACTIF},
@@ -205,7 +216,15 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
     r = lambda table_id, col_ids="*": res_map[(table_id, col_ids)]
 
     regles = [
-        # 0. Structure réservée aux propriétaires
+        # 0. Attribut utilisateur LecteurExterne et structure réservée aux propriétaires
+        {
+            "resource": r("*"),
+            "permissionsText": "",
+            "aclFormula": "",
+            "rulePos": 0.2,
+            "userAttributes": USER_ATTR_LECTEUR_EXTERNE,
+            "memo": "Attribut utilisateur user.LecteurExterne (Lecteur externe)",
+        },
         {"resource": r("*"), "permissionsText": "-S", "aclFormula": "user.Access != OWNER", "rulePos": 0.5, "memo": "Modification de structure réservée aux propriétaires"},
 
         # 1. Tables réservées aux encadrants
@@ -219,12 +238,43 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
         regles.append({"resource": r(table_ges), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.5, "memo": f"Masqué aux non-encadrants ({table_ges})"})
         pos += 1.0
 
-    # 2. Planning et Planning_HTML : lecture seule pour les agents actifs
-    for table_ro in (TABLE_PLANNING, "Planning_HTML"):
-        regles.append({"resource": r(table_ro), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Encadrants pleins pouvoirs sur {table_ro}"})
-        regles.append({"resource": r(table_ro), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": f"Lecture seule pour les agents actifs ({table_ro})"})
-        regles.append({"resource": r(table_ro), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": f"Connexion requise ({table_ro})"})
-        pos += 1.0
+    # 2. Planning : lecture seule pour les agents actifs (refusé aux lecteurs externes)
+    regles.extend([
+        {"resource": r(TABLE_PLANNING), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": f"Encadrants pleins pouvoirs sur {TABLE_PLANNING}"},
+        {"resource": r(TABLE_PLANNING), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": f"Lecture seule pour les agents actifs ({TABLE_PLANNING})"},
+        {"resource": r(TABLE_PLANNING), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": f"Connexion requise ({TABLE_PLANNING})"},
+    ])
+    pos += 1.0
+
+    # 2 bis. Planning_HTML : règles par colonne avant la table (Html_Direction lisible par LecteurExterne)
+    regles.extend([
+        {"resource": r("Planning_HTML", "Html_Direction"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "Encadrants pleins pouvoirs sur Planning_HTML.Html_Direction"},
+        {"resource": r("Planning_HTML", "Html_Direction"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.1, "memo": "Agents actifs : lecture seule sur Planning_HTML.Html_Direction"},
+        {"resource": r("Planning_HTML", "Html_Direction"), "permissionsText": "+R-U-C-D", "aclFormula": EST_LECTEUR_EXTERNE, "rulePos": pos + 0.2, "memo": "Lecteurs externes actifs : lecture seule sur Planning_HTML.Html_Direction"},
+        {"resource": r("Planning_HTML", "Html_Direction"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.3, "memo": "Accès refusé par défaut sur Planning_HTML.Html_Direction"},
+
+        {"resource": r("Planning_HTML", "Html,Referentiel_UI_JSON"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 0.4, "memo": "Encadrants pleins pouvoirs sur Planning_HTML (Html, Referentiel_UI_JSON)"},
+        {"resource": r("Planning_HTML", "Html,Referentiel_UI_JSON"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.5, "memo": "Agents actifs : lecture seule sur Planning_HTML (Html, Referentiel_UI_JSON)"},
+        {"resource": r("Planning_HTML", "Html,Referentiel_UI_JSON"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Accès refusé aux lecteurs externes et tiers sur Html et Referentiel_UI_JSON"},
+
+        {"resource": r("Planning_HTML"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos + 0.7, "memo": "Encadrants pleins pouvoirs sur Planning_HTML"},
+        {"resource": r("Planning_HTML"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.8, "memo": "Lecture seule pour les agents actifs (Planning_HTML)"},
+        {"resource": r("Planning_HTML"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.9, "memo": "Connexion requise (Planning_HTML)"},
+    ])
+    pos += 1.0
+
+    # 2 ter. Lecteurs_Externes et Vues_Agents_HTML
+    regles.extend([
+        {"resource": r("Lecteurs_Externes"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "OWNER et encadrants actifs : pleins pouvoirs sur Lecteurs_Externes"},
+        {"resource": r("Lecteurs_Externes"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.3, "memo": "Accès refusé aux agents, lecteurs externes et tiers sur Lecteurs_Externes"},
+    ])
+    pos += 1.0
+    regles.extend([
+        {"resource": r("Vues_Agents_HTML"), "permissionsText": "+R+U+C+D", "aclFormula": EST_GESTIONNAIRE, "rulePos": pos, "memo": "OWNER et encadrants actifs : pleins pouvoirs sur Vues_Agents_HTML"},
+        {"resource": r("Vues_Agents_HTML"), "permissionsText": "+R-U-C-D", "aclFormula": EST_AGENT_ACTIF, "rulePos": pos + 0.3, "memo": "Agents actifs : lecture seule sur Vues_Agents_HTML"},
+        {"resource": r("Vues_Agents_HTML"), "permissionsText": "-R-U-C-D", "aclFormula": "", "rulePos": pos + 0.6, "memo": "Accès refusé aux lecteurs externes et tiers sur Vues_Agents_HTML"},
+    ])
+    pos += 1.0
 
     # 2 bis. Parametres_Synthese : lecture seule pour les agents actifs, gestion complète pour les encadrants
     regles.extend([
@@ -298,8 +348,8 @@ def construire_regles_acl(res_map, annee=PLANNING_ANNEE):
     return regles
 
 
-def construire_delta_acces_document(agents_records, owner_email=""):
-    """Construit le delta /access : everyone révoqué, OWNER technique unique, agents/encadrants en editors."""
+def construire_delta_acces_document(agents_records, owner_email="", lecteurs_externes_records=None):
+    """Construit le delta /access : everyone révoqué, OWNER technique unique, agents en editors, lecteurs externes en viewers."""
     owner_norm = str(owner_email or "").strip().lower()
     emails = set()
     for rec in agents_records or []:
@@ -310,19 +360,38 @@ def construire_delta_acces_document(agents_records, owner_email=""):
         if em and "@" in em:
             emails.add(em)
 
+    viewers = set()
+    for rec in lecteurs_externes_records or []:
+        fields = rec.get("fields", rec) if isinstance(rec, dict) else {}
+        if fields.get("Actif") is False:
+            continue
+        em = str(fields.get("Email") or "").strip().lower()
+        if em and "@" in em and em not in emails and em != owner_norm:
+            viewers.add(em)
+
     users_delta = {"everyone@getgrist.com": None}
     for em in sorted(emails):
         if em != owner_norm:
             users_delta[em] = "editors"
+    for em in sorted(viewers):
+        users_delta[em] = "viewers"
     if owner_norm:
         users_delta[owner_norm] = "owners"
     return {"users": users_delta}
 
 
 def configurer_acces_document(api_url, headers, doc_id=DOC_ID, owner_email=""):
-    """Applique via REST les droits document : OWNER technique exclusif et agents actifs en editors."""
+    """Applique via REST les droits document : OWNER technique exclusif, agents actifs en editors et lecteurs externes en viewers."""
     agents_records = _lire_table(api_url, headers, doc_id, "Agents")
-    delta = construire_delta_acces_document(agents_records, owner_email=owner_email)
+    try:
+        lecteurs_records = _lire_table(api_url, headers, doc_id, "Lecteurs_Externes")
+    except Exception:
+        lecteurs_records = []
+    delta = construire_delta_acces_document(
+        agents_records,
+        owner_email=owner_email,
+        lecteurs_externes_records=lecteurs_records,
+    )
     r = requests.patch(
         f"{api_url}/docs/{doc_id}/access",
         headers=headers,
@@ -333,12 +402,30 @@ def configurer_acces_document(api_url, headers, doc_id=DOC_ID, owner_email=""):
     return delta
 
 
+def _assurer_prerequis_lecture_externe(api_url, headers, doc_id):
+    """Garantit la présence de Lecteurs_Externes, Vues_Agents_HTML et Planning_HTML.Html_Direction avant les ACL par colonne."""
+    try:
+        from configurer_vues_agents import assurer_tables_lecture_externe, maj_colonnes_formules_rest
+        from widgets.formule_infobulles import FORMULE_PLANNING_DIRECTION
+        assurer_tables_lecture_externe(api_url, headers, doc_id)
+        maj_colonnes_formules_rest(
+            api_url,
+            headers,
+            doc_id,
+            "Planning_HTML",
+            [("Html_Direction", FORMULE_PLANNING_DIRECTION, "Planning lecture seule (HTML)")],
+        )
+    except Exception:
+        pass
+
+
 def configurer_droits_planning(api_url=None, headers=None, doc_id=DOC_ID, annee=PLANNING_ANNEE, dossier_sauvegardes=DOSSIER_SAUVEGARDES):
     """Sauvegarde les règles existantes puis applique le modèle ACL dynamique complet."""
     if not api_url or not headers:
         api_url, api_key = get_grist_credentials()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
+    _assurer_prerequis_lecture_externe(api_url, headers, doc_id)
     chemin_sauvegarde = sauvegarder_regles(api_url, headers, doc_id=doc_id, dossier=dossier_sauvegardes)
     try:
         purger_anciennes_regles(api_url, headers, doc_id=doc_id)

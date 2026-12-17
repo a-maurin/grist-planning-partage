@@ -49,8 +49,8 @@ def test_branchement_effectif_vrais_widgets_sur_deployer_planning(monkeypatch, t
 
     # Vérifier que les formules déployées sur Planning_HTML, Agents et Acces_Gestionnaires sont les vraies formules
     assert server.tables["Planning_HTML"]["col_fields"]["Html"]["formula"] == FORMULE_PLANNING_COLLECTIF
-    assert server.tables["Planning_HTML"]["col_fields"]["Situation_du_jour_HTML_unifie_"]["formula"] == FORMULE_SITUATION_JOUR_HTML
-    assert server.tables["Planning_HTML"]["col_fields"]["Aide_et_legende_HTML_"]["formula"] == FORMULE_AIDE_LEGENDE_HTML
+    assert server.tables["Vues_Agents_HTML"]["col_fields"]["Situation_du_jour_HTML_unifie_"]["formula"] == FORMULE_SITUATION_JOUR_HTML
+    assert server.tables["Vues_Agents_HTML"]["col_fields"]["Aide_et_legende_HTML_"]["formula"] == FORMULE_AIDE_LEGENDE_HTML
     assert server.tables["Agents"]["col_fields"]["Semainier_HTML"]["formula"] == FORMULE_SEMAINIER_HTML
     assert server.tables["Acces_Gestionnaires"]["col_fields"]["Synthese_Html"]["formula"] == FORMULE_SYNTHESE_HTML
     assert server.tables["Acces_Gestionnaires"]["col_fields"]["Accueil_Gestionnaires_HTML"]["formula"] == FORMULE_ACCUEIL_GESTIONNAIRES_HTML
